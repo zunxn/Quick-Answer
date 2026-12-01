@@ -1,9 +1,10 @@
 // data/*.json → 한 개의 SQL (스키마 + 문제집). Supabase SQL 편집기/API로 실행 가능.
 // 사용법: node scripts/export-sql.mjs data/a.json data/b.json > data/seed.sql
 import { readFileSync } from "node:fs";
+import { schemaText } from "./schema-text.mjs";
 
 const q = (v) => (v === null || v === undefined ? "null" : `'${String(v).replace(/'/g, "''")}'`);
-let out = readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8") + "\n";
+let out = schemaText() + "\n";
 for (const file of process.argv.slice(2)) {
   const b = JSON.parse(readFileSync(file, "utf8"));
   out += `\n-- ${b.title}\ndelete from books where title = ${q(b.title)};\n`;

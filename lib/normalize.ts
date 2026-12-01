@@ -43,21 +43,28 @@ export const displayAnswer = (answer: string) => answer.split("|")[0];
 // "042(1)" → 42
 export const baseNumber = (label: string) => parseInt(label, 10);
 
-export type ParsedQ = { label: string; kind: "choice" | "short" | "self"; answer: string };
+export type ParsedQ = { label: string; kind: "choice" | "short" | "self" | "essay"; answer: string };
 
 // 정답 입력 문자열 → 문항 목록
 // - 띄어쓰기/줄바꿈으로 구분. 1~5 한 글자는 객관식, 그 외는 단답형
 // - 단답형 정답이 1~5 한 글자이면 "=3"처럼 = 를 붙임
 // - 자동 채점이 어려운 답(여러 값, 구간 등)은 "?"를 붙여 자가채점으로: 예) ?a=1,b=2
+// - 서술형처럼 넣지 않을 번호는 "-"로 건너뛴다 (번호는 하나 올라감)
 // - compact=true 이면 숫자를 붙여 써도 한 글자가 한 문항 (객관식 전용)
 export function parseAnswers(raw: string, start: number, compact: boolean): ParsedQ[] {
   const tokens = compact ? raw.replace(/[^1-5]/g, "").split("") : raw.split(/\s+/).filter(Boolean);
-  return tokens.map((t, i) => {
-    const label = String(start + i);
-    if (t.startsWith("?")) return { label, kind: "self", answer: t.slice(1) };
-    const forcedShort = t.startsWith("=");
-    const ans = forcedShort ? t.slice(1) : t;
-    const kind = !forcedShort && /^[1-5]$/.test(ans) ? "choice" : "short";
-    return { label, kind, answer: ans };
+  const out: ParsedQ[] = [];
+  tokens.forEach((t, i) => {
+    if (t === "-") return;
+    out.push(parseToken(t, String(start + i)));
   });
+  return out;
+}
+
+function parseToken(t: string, label: string): ParsedQ {
+  if (t.startsWith("?")) return { label, kind: "self", answer: t.slice(1) };
+  const forcedShort = t.startsWith("=");
+  const ans = forcedShort ? t.slice(1) : t;
+  const kind = !forcedShort && /^[1-5]$/.test(ans) ? "choice" : "short";
+  return { label, kind, answer: ans };
 }

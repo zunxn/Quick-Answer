@@ -27,7 +27,7 @@ export default async function GradePage({
   if (!sec || !(await canSeeBook(sec as never, userId, await isAdmin()))) notFound();
 
   // 정답(answer)은 절대 클라이언트로 보내지 않는다.
-  const all = await sql<{ id: number; label: string; kind: "choice" | "short" | "self" }[]>`
+  const all = await sql<{ id: number; label: string; kind: "choice" | "short" | "self" | "essay" }[]>`
     select id, label, kind from questions where section_id = ${sectionId} order by ord`;
   const nums = all.map((q) => baseNumber(q.label)).filter((n) => !Number.isNaN(n));
   const minN = nums.length ? Math.min(...nums) : 0;

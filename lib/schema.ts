@@ -1,3 +1,6 @@
+// DB 스키마. 여러 번 실행해도 안전(idempotent)하게 작성한다.
+// 앱이 처음 DB를 쓸 때 lib/migrate.ts가 자동으로 실행한다.
+export const SCHEMA = String.raw`
 create extension if not exists pgcrypto;
 
 create table if not exists users (
@@ -72,3 +75,27 @@ alter table sections add column if not exists note text not null default '';
 -- v0.3: 단원 묶음(중단원 등), 문항별 해설 쪽수
 alter table sections add column if not exists grp text not null default '';
 alter table questions add column if not exists ref text not null default '';
+
+-- v0.4: 과목 분류, AI 서술형 채점, 사진 첨부, AI 사용량
+alter table books add column if not exists category text not null default '';
+update books set category = '수학' where category = '' and (subject like '%미적분%' or subject like '%수학%' or subject like '%확률%' or subject like '%기하%');
+update books set category = '과학탐구' where category = '' and subject in ('역학과 에너지', '물질과 에너지', '세포와 물질대사', '물리학', '화학', '생명과학', '지구과학');
+alter table questions drop constraint if exists questions_kind_check;
+alter table questions add constraint questions_kind_check check (kind in ('choice','short','self','essay'));
+alter table attempt_items add column if not exists feedback text;
+create table if not exists uploads (
+  id serial primary key,
+  book_id int not null references books(id) on delete cascade,
+  mime text not null,
+  data bytea not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists uploads_book on uploads(book_id);
+create table if not exists ai_calls (
+  id serial primary key,
+  user_id uuid,
+  kind text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_calls_user on ai_calls(user_id, created_at);
+`;

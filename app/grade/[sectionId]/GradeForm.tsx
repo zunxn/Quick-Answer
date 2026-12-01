@@ -1,11 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { gradeAction, revealAction, selfMarkAction, type GradeResult } from "../../actions";
+import {
+  gradeAction,
+  gradeEssayAction,
+  revealAction,
+  selfMarkAction,
+  type EssayResult,
+  type GradeResult,
+} from "../../actions";
 
-type Q = { id: number; label: string; kind: "choice" | "short" | "self" };
+type Kind = "choice" | "short" | "self" | "essay";
+type Q = { id: number; label: string; kind: Kind };
+type Field = HTMLInputElement | HTMLTextAreaElement;
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+// 단답형·서술형 입력용 기호 버튼
+const KEYS = ["√", "π", "²", "³", "^", "/", "≤", "≥", "<", ">", "∞", "±", "·", "→", "ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "㉠", "㉡", "㉢", "(가)", "(나)", "(다)", ","];
+
+const VERDICT_TEXT = { correct: "맞음", partial: "부분 정답", wrong: "틀림" } as const;
 
 export default function GradeForm({
   sectionId,
@@ -21,10 +35,12 @@ export default function GradeForm({
   const [values, setValues] = useState<Record<number, string>>({});
   const [result, setResult] = useState<GradeResult | null>(null);
   const [answers, setAnswers] = useState<Record<number, string> | null>(null);
+  const [essay, setEssay] = useState<Record<number, EssayResult | "pending">>({});
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
+  const [focused, setFocused] = useState<number | null>(null);
   const [pending, start] = useTransition();
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const inputs = useRef<(Field | null)[]>([]);
 
   useEffect(() => {
     if (result) return;
@@ -38,7 +54,7 @@ export default function GradeForm({
 
   const focus = (i: number) => {
     const el = inputs.current[i];
-    if (el) { el.focus(); el.select(); }
+    if (el) { el.focus(); if (el instanceof HTMLInputElement) el.select(); }
   };
 
   const onChange = (i: number, q: Q, raw: string) => {
@@ -52,9 +68,9 @@ export default function GradeForm({
     }
   };
 
-  const onKeyDown = (i: number, q: Q, e: React.KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (i: number, q: Q, e: React.KeyboardEvent<Field>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && q.kind !== "essay") {
       e.preventDefault();
       if (i + 1 < active.length) focus(i + 1);
     } else if (e.key === "Backspace" && !(values[q.id] ?? "")) {
@@ -62,6 +78,49 @@ export default function GradeForm({
       focus(i - 1);
     }
   };
+
+  // 기호 버튼: 커서 위치에 끼워 넣는다
+  const insert = (sym: string) => {
+    if (focused === null) return;
+    const q = active[focused];
+    const el = inputs.current[focused];
+    if (!q || !el || q.kind === "choice") return;
+    const cur = values[q.id] ?? "";
+    const s = el.selectionStart ?? cur.length;
+    const e = el.selectionEnd ?? cur.length;
+    const next = cur.slice(0, s) + sym + cur.slice(e);
+    setValues((v) => ({ ...v, [q.id]: next }));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(s + sym.length, s + sym.length);
+    });
+  };
+
+  const runEssayGrading = async (attemptId: number, ids: number[]) => {
+    setEssay(Object.fromEntries(ids.map((id) => [id, "pending" as const])));
+    // 동시에 2개씩 채점
+    const queue = [...ids];
+    const worker = async () => {
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+        let r: EssayResult;
+        try {
+          r = await gradeEssayAction(attemptId, id);
+        } catch {
+          r = { status: "error", message: "AI 채점에 실패했습니다. 직접 ○✕로 표시해 주세요." };
+        }
+        setEssay((m) => ({ ...m, [id]: r }));
+        if (r.status === "graded") updateVerdict(id, r.verdict === "correct");
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  };
+
+  const updateVerdict = (questionId: number, ok: boolean) =>
+    setResult((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.map((it) => (it.questionId === questionId ? { ...it, isCorrect: ok } : it));
+      return { ...prev, items, correct: items.filter((it) => it.isCorrect === true).length };
+    });
 
   const submit = () => {
     const blank = active.filter((q) => q.kind !== "self" && !(values[q.id] ?? "").trim()).length;
@@ -76,7 +135,10 @@ export default function GradeForm({
           isRetry,
         );
         setResult(r);
+        setFocused(null);
         window.scrollTo({ top: 0 });
+        const essayIds = active.filter((q) => q.kind === "essay" && (values[q.id] ?? "").trim()).map((q) => q.id);
+        if (essayIds.length) void runEssayGrading(r.attemptId, essayIds);
       } catch {
         setError("채점에 실패했습니다. 잠시 후 다시 시도해 주세요.");
       }
@@ -90,6 +152,7 @@ export default function GradeForm({
     setIsRetry(true);
     setValues({});
     setAnswers(null);
+    setEssay({});
     setResult(null);
     setSeconds(0);
   };
@@ -107,20 +170,25 @@ export default function GradeForm({
     if (!result) return;
     start(async () => {
       const r = await selfMarkAction(result.attemptId, questionId, ok);
-      if (!r.ok) return;
-      setResult((prev) => {
-        if (!prev) return prev;
-        const items = prev.items.map((it) => (it.questionId === questionId ? { ...it, isCorrect: ok } : it));
-        return { ...prev, items, correct: items.filter((it) => it.isCorrect === true).length };
-      });
+      if (r.ok) updateVerdict(questionId, ok);
     });
   };
 
   if (result) {
     const itemOf = new Map(result.items.map((i) => [i.questionId, i]));
     const selfQs = active.filter((q) => q.kind === "self");
-    const pendingSelf = selfQs.filter((q) => itemOf.get(q.id)?.isCorrect === null).length;
+    const essayQs = active.filter((q) => q.kind === "essay");
+    const undecided = active.filter((q) => itemOf.get(q.id)?.isCorrect === null).length;
     const wrong = active.filter((q) => itemOf.get(q.id)?.isCorrect === false);
+    const MarkButtons = ({ q }: { q: Q }) => {
+      const it = itemOf.get(q.id)!;
+      return (
+        <span className="row">
+          <button className={`btn ${it.isCorrect === true ? "okb" : ""}`} disabled={pending} onClick={() => selfMark(q.id, true)} aria-label="맞음">○</button>
+          <button className={`btn ${it.isCorrect === false ? "ngb" : ""}`} disabled={pending} onClick={() => selfMark(q.id, false)} aria-label="틀림">✕</button>
+        </span>
+      );
+    };
     return (
       <div>
         <div className="score">
@@ -130,9 +198,38 @@ export default function GradeForm({
           <span className="muted">풀이 시간 {fmt(seconds)}</span>
         </div>
 
+        {essayQs.length > 0 && (
+          <div className="selfbox">
+            <strong>서술형 AI 채점</strong>
+            <p className="muted small">해설지의 모범 답안과 채점 기준으로 AI가 채점합니다. 판정이 이상하면 ○✕로 고칠 수 있어요.</p>
+            {essayQs.map((q) => {
+              const it = itemOf.get(q.id)!;
+              const e = essay[q.id];
+              return (
+                <div key={q.id} className="essayrow">
+                  <div className="row between">
+                    <span className="num">{q.label}</span>
+                    <MarkButtons q={q} />
+                  </div>
+                  <div className="mine-essay">{values[q.id]?.trim() || <span className="muted">(답안 없음)</span>}</div>
+                  {e === "pending" && <p className="muted small">AI가 채점하는 중…</p>}
+                  {e && e !== "pending" && e.status === "graded" && (
+                    <div className={`aibox ${e.verdict}`}>
+                      <b>{VERDICT_TEXT[e.verdict]}</b> <span className="muted small">{e.score}점</span>
+                      <p>{e.feedback}</p>
+                    </div>
+                  )}
+                  {e && e !== "pending" && e.status !== "graded" && <p className="muted small">{e.message}</p>}
+                  {it.ref && <span className="muted small">{it.ref}에서 풀이를 확인하세요</span>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {selfQs.length > 0 && (
           <div className="selfbox">
-            <strong>직접 확인할 문항 {pendingSelf > 0 && `(${pendingSelf}개 남음)`}</strong>
+            <strong>직접 확인할 문항</strong>
             <p className="muted small">답이 여러 값·구간이라 자동 채점이 어려운 문항입니다. 정답과 비교해 직접 표시해 주세요.</p>
             {selfQs.map((q) => {
               const it = itemOf.get(q.id)!;
@@ -145,10 +242,7 @@ export default function GradeForm({
                     <span className="muted small">정답</span> <b>{it.answer}</b>
                     {it.ref && <span className="muted small"> · {it.ref}</span>}
                   </span>
-                  <span className="row">
-                    <button className={`btn ${it.isCorrect === true ? "okb" : ""}`} disabled={pending} onClick={() => selfMark(q.id, true)}>○</button>
-                    <button className={`btn ${it.isCorrect === false ? "ngb" : ""}`} disabled={pending} onClick={() => selfMark(q.id, false)}>✕</button>
-                  </span>
+                  <MarkButtons q={q} />
                 </div>
               );
             })}
@@ -156,7 +250,7 @@ export default function GradeForm({
         )}
 
         {wrong.length === 0 ? (
-          pendingSelf === 0 && <p className="empty">전부 맞혔습니다. 🎉</p>
+          undecided === 0 && <p className="empty">전부 맞혔습니다. 🎉</p>
         ) : (
           <>
             <p>
@@ -164,7 +258,7 @@ export default function GradeForm({
             </p>
             <div className="row">
               <button className="btn primary" onClick={retryWrong}>틀린 문제만 다시 풀기</button>
-              {!answers && (
+              {!answers && wrong.some((q) => q.kind === "choice" || q.kind === "short") && (
                 <button className="btn ghost" onClick={reveal} disabled={pending}>정답 보기</button>
               )}
             </div>
@@ -178,8 +272,9 @@ export default function GradeForm({
               <div key={q.id} className={`cell ${st} ${q.kind}`}>
                 <span className="num">{q.label}</span>
                 <span className="mark">{st === "ok" ? "○" : st === "ng" ? "✕" : "?"}</span>
-                <span className="mine">{values[q.id] || "–"}</span>
-                {answers && st === "ng" && q.kind !== "self" && <span className="ans">정답 {answers[q.id]}</span>}
+                {q.kind !== "essay" && <span className="mine">{values[q.id] || "–"}</span>}
+                {q.kind === "essay" && <span className="mine">서술형</span>}
+                {answers && st === "ng" && answers[q.id] && <span className="ans">정답 {answers[q.id]}</span>}
                 {st === "ng" && it?.ref && <span className="ref">{it.ref}</span>}
                 {it && it.solvers >= 3 && it.rate !== null && (
                   <span className="rate">정답률 {Math.round(it.rate * 100)}%</span>
@@ -194,31 +289,61 @@ export default function GradeForm({
 
   const gradable = active.filter((q) => q.kind !== "self");
   const filled = gradable.filter((q) => (values[q.id] ?? "").trim()).length;
+  const showKeys = focused !== null && active[focused] && active[focused].kind !== "choice";
   return (
     <div>
       <div className="bar">
-        <span>{filled} / {gradable.length} 입력</span>
-        <span className="timer">{fmt(seconds)}</span>
+        <div className="row between">
+          <span>{filled} / {gradable.length} 입력</span>
+          <span className="timer">{fmt(seconds)}</span>
+        </div>
+        {showKeys && (
+          <div className="keys" role="toolbar" aria-label="기호 입력">
+            {KEYS.map((k) => (
+              <button key={k} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)}>
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <p className="muted hint">
-        객관식은 숫자만 누르면 다음 칸으로 넘어갑니다. 단답형은 입력 후 Enter. 분수는 3/4, 루트는 √2 또는 루트2, 제곱은 x^2, 이하는 &lt;=.
+        객관식은 숫자만 누르면 다음 칸으로 넘어갑니다. 단답형은 입력 후 Enter. 단답형·서술형 칸을 누르면 위에 기호 버튼이 나옵니다.
       </p>
       <div className="grid">
         {active.map((q, i) => (
           <label key={q.id} className={`cell ${q.kind}`}>
-            <span className="num">{q.label}{q.kind === "self" && <em> 직접 확인</em>}</span>
-            <input
-              ref={(el) => { inputs.current[i] = el; }}
-              value={values[q.id] ?? ""}
-              onChange={(e) => onChange(i, q, e.target.value)}
-              onKeyDown={(e) => onKeyDown(i, q, e)}
-              onFocus={(e) => e.target.select()}
-              inputMode={q.kind === "choice" ? "numeric" : "text"}
-              autoComplete="off"
-              maxLength={q.kind === "choice" ? 2 : 50}
-              placeholder={q.kind === "choice" ? "" : q.kind === "self" ? "메모(선택)" : "단답"}
-              aria-label={`${q.label}번`}
-            />
+            <span className="num">
+              {q.label}
+              {q.kind === "self" && <em> 직접 확인</em>}
+              {q.kind === "essay" && <em> 서술형 · AI 채점</em>}
+            </span>
+            {q.kind === "essay" ? (
+              <textarea
+                ref={(el) => { inputs.current[i] = el; }}
+                value={values[q.id] ?? ""}
+                onChange={(e) => onChange(i, q, e.target.value)}
+                onKeyDown={(e) => onKeyDown(i, q, e)}
+                onFocus={() => setFocused(i)}
+                rows={4}
+                maxLength={2000}
+                placeholder="풀이 과정과 답을 적어 주세요"
+                aria-label={`${q.label}번 서술형`}
+              />
+            ) : (
+              <input
+                ref={(el) => { inputs.current[i] = el; }}
+                value={values[q.id] ?? ""}
+                onChange={(e) => onChange(i, q, e.target.value)}
+                onKeyDown={(e) => onKeyDown(i, q, e)}
+                onFocus={(e) => { setFocused(i); e.target.select(); }}
+                inputMode={q.kind === "choice" ? "numeric" : "text"}
+                autoComplete="off"
+                maxLength={q.kind === "choice" ? 2 : q.kind === "self" ? 200 : 60}
+                placeholder={q.kind === "choice" ? "" : q.kind === "self" ? "메모(선택)" : "단답"}
+                aria-label={`${q.label}번`}
+              />
+            )}
           </label>
         ))}
       </div>

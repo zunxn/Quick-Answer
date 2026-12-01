@@ -42,7 +42,10 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <p className="crumb"><Link href="/">← 문제집 목록</Link></p>
+      <p className="crumb">
+        <Link href="/">전체</Link>
+        {book.category && <> › <Link href={`/c/${encodeURIComponent(book.category)}`}>{book.category}</Link></>}
+      </p>
       <h1>{book.title}</h1>
       <p className="muted">
         {[book.subject, book.publisher, book.year].filter(Boolean).join(" · ")}
