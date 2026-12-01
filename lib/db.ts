@@ -12,7 +12,10 @@ const raw: Sql =
 // 배포 후 첫 쿼리 전에 스키마를 최신으로 맞춘다. 여러 서버가 동시에 실행해도 잠금으로 순서대로 돈다.
 export function ensureSchema(): Promise<void> {
   g.__schema ??= raw
-    .unsafe(`begin;\nselect pg_advisory_xact_lock(7212026);\n${SCHEMA}\ncommit;`)
+    .begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(7212026)`;
+      await tx.unsafe(SCHEMA);
+    })
     .then(() => undefined)
     .catch((e) => {
       g.__schema = null;

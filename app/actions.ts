@@ -1,12 +1,13 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { ensureSchema } from "@/lib/migrate";
 import { displayAnswer, isCorrect, parseAnswers, type ParsedQ } from "@/lib/normalize";
-import { adminToken, ensureUserId, getUserId, isAdmin } from "@/lib/user";
+import { adminToken, ensureUserId, getUserId, hashPassword, isAdmin } from "@/lib/user";
 import { isCategory } from "@/lib/categories";
 import { AiUnavailable, extractAnswerKey, gradeEssay, summarizeFeedback, type FeedbackSummary } from "@/lib/ai";
 
@@ -15,6 +16,7 @@ export type GradeItem = {
   // null: 아직 판정 전 (직접 확인 문항, 서술형)
   isCorrect: boolean | null;
   answer?: string; // 직접 확인 문항에만
+  points?: string[]; // 서술형 채점 포인트 (제출 후에만 공개)
   ref: string;
   rate: number | null;
   solvers: number;
@@ -45,8 +47,8 @@ export async function gradeAction(
     throw new Error("잘못된 요청입니다.");
   await ensureSchema();
   const userId = await ensureUserId();
-  const questions = await sql<{ id: number; answer: string; kind: keyof typeof MAX_RESPONSE; ref: string }[]>`
-    select id, answer, kind, ref from questions where section_id = ${sectionId}`;
+  const questions = await sql<{ id: number; answer: string; kind: keyof typeof MAX_RESPONSE; ref: string; points: string }[]>`
+    select id, answer, kind, ref, points from questions where section_id = ${sectionId}`;
   const qOf = new Map(questions.map((q) => [q.id, q]));
 
   const seen = new Set<number>();
@@ -98,12 +100,47 @@ export async function gradeAction(
         questionId: g.question_id,
         isCorrect: g.is_correct,
         ...(q.kind === "self" ? { answer: displayAnswer(q.answer) } : {}),
+        ...(q.kind === "essay" ? { points: parsePoints(q.points) } : {}),
         ref: q.ref,
         rate: s?.rate ?? null,
         solvers: s?.solvers ?? 0,
       };
     }),
   };
+}
+
+function parsePoints(s: string): string[] {
+  try {
+    const v = JSON.parse(s || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+// 서술형 자가 채점: 채점 포인트 중 자기 답에 들어 있는 것을 체크. 전부 체크하면 정답.
+export async function checklistAction(attemptId: number, questionId: number, checked: number[]): Promise<{ ok: boolean; correct?: boolean }> {
+  const userId = await getUserId();
+  if (!userId || !Number.isInteger(attemptId) || !Number.isInteger(questionId) || !Array.isArray(checked)) return { ok: false };
+  const [q] = await sql<{ points: string }[]>`select points from questions where id = ${questionId} and kind = 'essay'`;
+  if (!q) return { ok: false };
+  const total = parsePoints(q.points).length;
+  const picked = [...new Set(checked.filter((i) => Number.isInteger(i) && i >= 0 && i < total))].sort();
+  const correct = total > 0 && picked.length === total;
+  const ok = await sql.begin(async (tx) => {
+    const [row] = await tx`
+      select i.is_correct from attempt_items i join attempts a on a.id = i.attempt_id
+      where i.attempt_id = ${attemptId} and i.question_id = ${questionId} and a.user_id = ${userId}
+      for update of i`;
+    if (!row) return false;
+    const delta = (correct ? 1 : 0) - (row.is_correct ? 1 : 0);
+    await tx`update attempt_items set is_correct = ${correct}, checked = ${JSON.stringify(picked)}
+             where attempt_id = ${attemptId} and question_id = ${questionId}`;
+    if (delta) await tx`update attempts set correct = correct + ${delta} where id = ${attemptId}`;
+    return true;
+  });
+  if (ok) revalidatePath("/", "layout");
+  return { ok, correct };
 }
 
 // 정답 보기: 본인 채점 기록에서 틀린 객관식·단답형 문항의 정답만 공개 (서술형 해설은 공개하지 않음)
@@ -342,7 +379,18 @@ export async function setCategoryAction(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
-type ImportQuestion = { label: string; kind: string; answer: string; ref?: string };
+// 비밀번호를 잊은 학생: 임시 비밀번호를 만들어 관리자에게 보여준다.
+export async function resetPasswordAction(username: string): Promise<{ message: string }> {
+  await requireAdmin();
+  const name = String(username ?? "").trim();
+  const [u] = await sql`select id from users where lower(username) = lower(${name})`;
+  if (!u) return { message: "그런 아이디가 없어요." };
+  const temp = randomBytes(6).toString("base64url").replace(/[-_]/g, "x");
+  await sql`update users set password_hash = ${await hashPassword(temp)} where id = ${u.id}`;
+  return { message: `'${name}'의 임시 비밀번호: ${temp} (학생에게 전달하세요)` };
+}
+
+type ImportQuestion = { label: string; kind: string; answer: string; ref?: string; points?: string[] };
 type ImportBook = {
   title: string;
   subject: string;
@@ -379,7 +427,10 @@ export async function importBookAction(json: string): Promise<{ message: string 
         insert into sections (book_id, grp, name, ord, note)
         values (${row.id}, ${s.grp ?? ""}, ${s.name}, ${i}, ${s.note ?? ""}) returning id`;
       await tx`insert into questions ${tx(
-        s.questions.map((q, j) => ({ section_id: sec.id, label: q.label, ord: j, kind: q.kind, answer: q.answer, ref: q.ref ?? "" })),
+        s.questions.map((q, j) => ({
+          section_id: sec.id, label: q.label, ord: j, kind: q.kind, answer: q.answer, ref: q.ref ?? "",
+          points: Array.isArray(q.points) ? JSON.stringify(q.points.map(String).slice(0, 8)) : "",
+        })),
       )}`;
       count += s.questions.length;
     }

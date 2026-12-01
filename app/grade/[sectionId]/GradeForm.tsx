@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
+  checklistAction,
   gradeAction,
   gradeEssayAction,
   revealAction,
@@ -25,10 +26,12 @@ export default function GradeForm({
   sectionId,
   questions,
   initialRetry,
+  aiOn,
 }: {
   sectionId: number;
   questions: Q[];
   initialRetry: boolean;
+  aiOn: boolean;
 }) {
   const [active, setActive] = useState<Q[]>(questions); // 지금 풀고 있는 문항들
   const [isRetry, setIsRetry] = useState(initialRetry);
@@ -36,6 +39,8 @@ export default function GradeForm({
   const [result, setResult] = useState<GradeResult | null>(null);
   const [answers, setAnswers] = useState<Record<number, string> | null>(null);
   const [essay, setEssay] = useState<Record<number, EssayResult | "pending">>({});
+  const [checks, setChecks] = useState<Record<number, number[]>>({});
+  const [checkDone, setCheckDone] = useState<Record<number, boolean>>({});
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
   const [focused, setFocused] = useState<number | null>(null);
@@ -96,23 +101,38 @@ export default function GradeForm({
     });
   };
 
-  const runEssayGrading = async (attemptId: number, ids: number[]) => {
-    setEssay(Object.fromEntries(ids.map((id) => [id, "pending" as const])));
-    // 동시에 2개씩 채점
-    const queue = [...ids];
-    const worker = async () => {
-      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-        let r: EssayResult;
-        try {
-          r = await gradeEssayAction(attemptId, id);
-        } catch {
-          r = { status: "error", message: "AI 채점에 실패했습니다. 직접 ○✕로 표시해 주세요." };
-        }
-        setEssay((m) => ({ ...m, [id]: r }));
-        if (r.status === "graded") updateVerdict(id, r.verdict === "correct");
+  const askAi = async (questionId: number) => {
+    if (!result) return;
+    setEssay((m) => ({ ...m, [questionId]: "pending" }));
+    let r: EssayResult;
+    try {
+      r = await gradeEssayAction(result.attemptId, questionId);
+    } catch {
+      r = { status: "error", message: "AI 채점에 실패했습니다. 채점 포인트로 직접 확인해 주세요." };
+    }
+    setEssay((m) => ({ ...m, [questionId]: r }));
+    if (r.status === "graded") updateVerdict(questionId, r.verdict === "correct");
+  };
+
+  const toggleCheck = (questionId: number, idx: number) => {
+    setCheckDone((m) => ({ ...m, [questionId]: false }));
+    setChecks((m) => {
+      const cur = new Set(m[questionId] ?? []);
+      if (cur.has(idx)) cur.delete(idx);
+      else cur.add(idx);
+      return { ...m, [questionId]: [...cur] };
+    });
+  };
+
+  const saveChecks = (questionId: number) => {
+    if (!result) return;
+    start(async () => {
+      const r = await checklistAction(result.attemptId, questionId, checks[questionId] ?? []);
+      if (r.ok) {
+        updateVerdict(questionId, !!r.correct);
+        setCheckDone((m) => ({ ...m, [questionId]: true }));
       }
-    };
-    await Promise.all([worker(), worker()]);
+    });
   };
 
   const updateVerdict = (questionId: number, ok: boolean) =>
@@ -137,8 +157,6 @@ export default function GradeForm({
         setResult(r);
         setFocused(null);
         window.scrollTo({ top: 0 });
-        const essayIds = active.filter((q) => q.kind === "essay" && (values[q.id] ?? "").trim()).map((q) => q.id);
-        if (essayIds.length) void runEssayGrading(r.attemptId, essayIds);
       } catch {
         setError("채점에 실패했습니다. 잠시 후 다시 시도해 주세요.");
       }
@@ -153,6 +171,8 @@ export default function GradeForm({
     setValues({});
     setAnswers(null);
     setEssay({});
+    setChecks({});
+    setCheckDone({});
     setResult(null);
     setSeconds(0);
   };
@@ -200,27 +220,52 @@ export default function GradeForm({
 
         {essayQs.length > 0 && (
           <div className="selfbox">
-            <strong>서술형 AI 채점</strong>
-            <p className="muted small">해설지의 모범 답안과 채점 기준으로 AI가 채점합니다. 판정이 이상하면 ○✕로 고칠 수 있어요.</p>
+            <strong>서술형 채점</strong>
+            <p className="muted small">
+              해설을 요약한 채점 포인트예요. 내 답에 들어 있는 것만 체크하고 &lsquo;확인&rsquo;을 누르면, 전부 맞을 때 정답 처리돼요.
+            </p>
             {essayQs.map((q) => {
               const it = itemOf.get(q.id)!;
               const e = essay[q.id];
+              const pts = it.points ?? [];
+              const mine = new Set(checks[q.id] ?? []);
               return (
                 <div key={q.id} className="essayrow">
                   <div className="row between">
                     <span className="num">{q.label}</span>
-                    <MarkButtons q={q} />
+                    {pts.length === 0 && <MarkButtons q={q} />}
                   </div>
                   <div className="mine-essay">{values[q.id]?.trim() || <span className="muted">(답안 없음)</span>}</div>
+                  {pts.length > 0 && (
+                    <div className="checklist">
+                      {pts.map((pt, k) => (
+                        <label key={k} className={`check ${mine.has(k) ? "on" : ""}`}>
+                          <input type="checkbox" checked={mine.has(k)} onChange={() => toggleCheck(q.id, k)} />
+                          <span>{pt}</span>
+                        </label>
+                      ))}
+                      <div className="row">
+                        <button className="btn primary" disabled={pending} onClick={() => saveChecks(q.id)}>확인</button>
+                        {checkDone[q.id] && (
+                          <span className={it.isCorrect ? "info" : "error"}>
+                            {mine.size}/{pts.length} → {it.isCorrect ? "정답" : "아직 부족해요"}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {aiOn && values[q.id]?.trim() && !e && (
+                    <button className="btn ghost" onClick={() => void askAi(q.id)}>AI에게 상세 해설과 대조해 채점받기</button>
+                  )}
                   {e === "pending" && <p className="muted small">AI가 채점하는 중…</p>}
                   {e && e !== "pending" && e.status === "graded" && (
                     <div className={`aibox ${e.verdict}`}>
-                      <b>{VERDICT_TEXT[e.verdict]}</b> <span className="muted small">{e.score}점</span>
+                      <b>AI 판정: {VERDICT_TEXT[e.verdict]}</b> <span className="muted small">{e.score}점</span>
                       <p>{e.feedback}</p>
                     </div>
                   )}
                   {e && e !== "pending" && e.status !== "graded" && <p className="muted small">{e.message}</p>}
-                  {it.ref && <span className="muted small">{it.ref}에서 풀이를 확인하세요</span>}
+                  {it.ref && <span className="muted small">자세한 풀이: {it.ref}</span>}
                 </div>
               );
             })}
@@ -316,7 +361,7 @@ export default function GradeForm({
             <span className="num">
               {q.label}
               {q.kind === "self" && <em> 직접 확인</em>}
-              {q.kind === "essay" && <em> 서술형 · AI 채점</em>}
+              {q.kind === "essay" && <em> 서술형</em>}
             </span>
             {q.kind === "essay" ? (
               <textarea

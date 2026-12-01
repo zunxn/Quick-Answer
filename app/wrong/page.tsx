@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
-import { getUserId } from "@/lib/user";
+import { currentUser } from "@/lib/user";
 
 export default async function WrongPage() {
-  const userId = await getUserId();
+  const me = await currentUser();
+  const userId = me?.id ?? null;
   const rows = userId
     ? await sql<{ book_id: number; title: string; section_id: number; name: string; labels: string[] }[]>`
         select b.id as book_id, b.title, s.id as section_id, concat_ws(' · ', nullif(s.grp, ''), s.name) as name,
@@ -25,7 +26,10 @@ export default async function WrongPage() {
   return (
     <>
       <h1>내 오답</h1>
-      <p className="muted">다시 풀어서 맞히면 목록에서 사라집니다. 기록은 이 브라우저에만 연결됩니다.</p>
+      <p className="muted">
+        다시 풀어서 맞히면 목록에서 사라집니다.{" "}
+        {me?.username ? "기록은 계정에 저장되어 다른 기기에서도 이어집니다." : <>지금은 이 브라우저에만 저장돼요. <Link href="/login?next=/wrong">로그인</Link>하면 다른 기기에서도 이어집니다.</>}
+      </p>
       {rows.length === 0 ? (
         <p className="empty">남은 오답이 없습니다.</p>
       ) : (

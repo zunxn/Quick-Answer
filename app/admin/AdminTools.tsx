@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { importBookAction, summarizeFeedbackAction } from "../actions";
+import { importBookAction, resetPasswordAction, summarizeFeedbackAction } from "../actions";
 import type { FeedbackSummary } from "@/lib/ai";
 
 export function ImportBook() {
@@ -78,6 +78,24 @@ export function FeedbackReport() {
           <p className="muted small">이 보고서를 복사해서 Claude에게 보내면 개선 방향을 같이 논의할 수 있어요.</p>
         </div>
       )}
+    </div>
+  );
+}
+
+export function ResetPassword() {
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState("");
+  const [pending, start] = useTransition();
+  return (
+    <div className="secbox">
+      <strong>학생 비밀번호 초기화</strong>
+      <div className="row">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="아이디" aria-label="아이디" />
+        <button className="btn" disabled={pending || !name.trim()} onClick={() => start(async () => setMsg((await resetPasswordAction(name)).message))}>
+          임시 비밀번호 만들기
+        </button>
+      </div>
+      {msg && <p className="info">{msg}</p>}
     </div>
   );
 }

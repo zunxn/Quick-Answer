@@ -4,7 +4,7 @@ import { isAdmin } from "@/lib/user";
 import { aiEnabled } from "@/lib/ai";
 import { CATEGORIES } from "@/lib/categories";
 import { adminLoginAction, approveBookAction, deleteBookAction, setCategoryAction } from "../actions";
-import { FeedbackReport, ImportBook } from "./AdminTools";
+import { FeedbackReport, ImportBook, ResetPassword } from "./AdminTools";
 
 export const metadata = { robots: "noindex" };
 
@@ -20,6 +20,7 @@ export default async function AdminPage() {
 
   const [stats] = await sql`
     select (select count(*)::int from users) as users,
+           (select count(*)::int from users where username is not null) as members,
            (select count(*)::int from attempts) as attempts,
            (select count(*)::int from attempts where created_at > now() - interval '1 day') as attempts_24h,
            (select count(distinct user_id)::int from attempts where created_at > now() - interval '7 days') as active_7d,
@@ -39,13 +40,14 @@ export default async function AdminPage() {
       <h1>관리자</h1>
       <div className="stats">
         <div><b>{stats.users}</b>사용자</div>
+        <div><b>{stats.members}</b>가입 회원</div>
         <div><b>{stats.active_7d}</b>7일 활성</div>
         <div><b>{stats.attempts}</b>총 채점</div>
         <div><b>{stats.attempts_24h}</b>24시간 채점</div>
         <div><b>{stats.ai_24h}</b>24시간 AI 호출</div>
       </div>
       {!aiEnabled() && (
-        <p className="error">AI 기능 꺼짐: Vercel 환경 변수에 ANTHROPIC_API_KEY를 추가하면 서술형 AI 채점·사진 읽기·피드백 요약이 켜집니다.</p>
+        <p className="muted">AI 기능 꺼짐 (무료 모드): 서술형은 채점 포인트로 자가 채점, 등록은 직접 입력. ANTHROPIC_API_KEY를 넣으면 AI 채점·사진 읽기·피드백 요약이 켜집니다.</p>
       )}
 
       <h2>피드백</h2>
@@ -61,6 +63,9 @@ export default async function AdminPage() {
           ))}
         </ul>
       </details>
+
+      <h2>회원</h2>
+      <ResetPassword />
 
       <h2>문제집</h2>
       <ImportBook />

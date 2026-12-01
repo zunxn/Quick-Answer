@@ -67,8 +67,6 @@ create table if not exists feedback (
 );
 
 -- v0.2: 자가채점 문항, 단원 메모, 미확인 채점
-alter table questions drop constraint if exists questions_kind_check;
-alter table questions add constraint questions_kind_check check (kind in ('choice','short','self'));
 alter table attempt_items alter column is_correct drop not null;
 alter table sections add column if not exists note text not null default '';
 
@@ -98,4 +96,17 @@ create table if not exists ai_calls (
   created_at timestamptz not null default now()
 );
 create index if not exists ai_calls_user on ai_calls(user_id, created_at);
+
+-- v0.5: 로그인 (아이디·비밀번호만, 이메일·실명 없음), 서술형 채점 포인트
+alter table users add column if not exists username text;
+alter table users add column if not exists password_hash text;
+create unique index if not exists users_username on users (lower(username));
+create table if not exists login_attempts (
+  id serial primary key,
+  username text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists login_attempts_name on login_attempts (lower(username), created_at);
+alter table questions add column if not exists points text not null default '';
+alter table attempt_items add column if not exists checked text;
 `;

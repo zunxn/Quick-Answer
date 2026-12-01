@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { sql } from "@/lib/db";
 import { getUserId } from "@/lib/user";
 import { listBooks } from "@/lib/books";
@@ -6,6 +7,7 @@ import { CATEGORIES } from "@/lib/categories";
 import BookList from "./ui/BookList";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await connection();
   const q = ((await searchParams).q ?? "").trim().slice(0, 50);
   const userId = await getUserId();
   const counts = await sql<{ category: string; n: number }[]>`

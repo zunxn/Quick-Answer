@@ -5,6 +5,7 @@ import { canSeeBook, wrongQuestionIds } from "@/lib/queries";
 import { getUserId, isAdmin } from "@/lib/user";
 import { baseNumber } from "@/lib/normalize";
 import GradeForm from "./GradeForm";
+import { aiEnabled } from "@/lib/ai";
 
 export default async function GradePage({
   params,
@@ -66,6 +67,7 @@ export default async function GradePage({
           sectionId={sectionId}
           questions={questions.map((q) => ({ id: q.id, label: q.label, kind: q.kind }))}
           initialRetry={retry}
+          aiOn={aiEnabled()}
         />
       )}
     </>

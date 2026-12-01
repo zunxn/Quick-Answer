@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import "./globals.css";
 import FeedbackWidget from "./ui/FeedbackWidget";
 import { ensureSchema } from "@/lib/migrate";
+import { currentUser } from "@/lib/user";
 
 export const metadata: Metadata = {
   title: "빠른답지 — 한 번에 풀고, 한 번에 채점",
@@ -11,7 +13,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  await connection(); // 모든 페이지는 요청 시점에 렌더링 (빌드 때 DB에 접속하지 않음)
   await ensureSchema(); // 배포 후 첫 요청에서 DB 구조를 최신으로
+  const me = await currentUser();
   return (
     <html lang="ko">
       <body>
@@ -22,6 +26,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <nav>
             <Link href="/wrong">내 오답</Link>
             <Link href="/register">문제집 등록</Link>
+            <Link href="/login">{me?.username ?? "로그인"}</Link>
           </nav>
         </header>
         <main>{children}</main>
