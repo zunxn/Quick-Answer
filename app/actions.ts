@@ -1,13 +1,13 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { ensureSchema } from "@/lib/migrate";
 import { displayAnswer, isCorrect, parseAnswers, type ParsedQ } from "@/lib/normalize";
-import { adminToken, ensureUserId, getUserId, hashPassword, isAdmin } from "@/lib/user";
+import { adminPassword, adminToken, ensureUserId, getUserId, hashPassword, isAdmin } from "@/lib/user";
 import { isCategory } from "@/lib/categories";
 import { AiUnavailable, extractAnswerKey, gradeEssay, summarizeFeedback, type FeedbackSummary } from "@/lib/ai";
 
@@ -347,7 +347,10 @@ async function requireAdmin() {
 
 export async function adminLoginAction(formData: FormData) {
   const token = adminToken();
-  if (token && String(formData.get("password")) === process.env.ADMIN_PASSWORD) {
+  const input = String(formData.get("password") ?? "").trim();
+  const expected = adminPassword();
+  const ok = !!expected && input.length === expected.length && timingSafeEqual(Buffer.from(input), Buffer.from(expected));
+  if (token && ok) {
     (await cookies()).set("admin", token, {
       httpOnly: true,
       sameSite: "lax",
@@ -356,7 +359,7 @@ export async function adminLoginAction(formData: FormData) {
       path: "/",
     });
   }
-  redirect("/admin");
+  redirect(ok ? "/admin" : "/admin?error=1");
 }
 
 export async function approveBookAction(formData: FormData) {

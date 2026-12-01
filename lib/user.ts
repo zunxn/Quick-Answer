@@ -59,8 +59,11 @@ export async function verifyPassword(pw: string, stored: string | null): Promise
   return timingSafeEqual(got, expected);
 }
 
+// 환경 변수에 실수로 들어간 앞뒤 공백·줄바꿈은 무시한다
+export const adminPassword = () => (process.env.ADMIN_PASSWORD ?? "").trim() || null;
+
 export function adminToken(): string | null {
-  const pw = process.env.ADMIN_PASSWORD;
+  const pw = adminPassword();
   if (!pw) return null;
   return createHash("sha256").update("qa-admin:" + pw).digest("hex");
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
-import { isAdmin } from "@/lib/user";
+import { adminPassword, isAdmin } from "@/lib/user";
 import { aiEnabled } from "@/lib/ai";
 import { CATEGORIES } from "@/lib/categories";
 import { adminLoginAction, approveBookAction, deleteBookAction, setCategoryAction } from "../actions";
@@ -8,11 +8,14 @@ import { FeedbackReport, ImportBook, ResetPassword } from "./AdminTools";
 
 export const metadata = { robots: "noindex" };
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const failed = (await searchParams).error === "1";
   if (!(await isAdmin()))
     return (
       <form action={adminLoginAction} className="form narrow">
         <h1>관리자</h1>
+        {!adminPassword() && <p className="error">ADMIN_PASSWORD가 설정되지 않았습니다. Vercel 환경 변수를 확인해 주세요.</p>}
+        {failed && <p className="error">비밀번호가 맞지 않아요.</p>}
         <input type="password" name="password" placeholder="비밀번호" autoFocus />
         <button className="btn primary">로그인</button>
       </form>
