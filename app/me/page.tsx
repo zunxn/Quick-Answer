@@ -14,8 +14,9 @@ export default async function MePage() {
   const latest = userId ? await latestResults(userId) : [];
   const st = userId ? await streak(userId) : { days: 0, total: 0 };
   const marked = userId
-    ? await sql<{ question_id: number; label: string; kind: string; ref: string; section_id: number; section: string; grp: string; title: string }[]>`
-        select q.id as question_id, q.label, q.kind, q.ref, s.id as section_id, s.name as section, s.grp, b.title
+    ? await sql<{ question_id: number; label: string; kind: string; ref: string; section_id: number; section: string; grp: string; title: string; sol: boolean }[]>`
+        select q.id as question_id, q.label, q.kind, q.ref, s.id as section_id, s.name as section, s.grp, b.title,
+               exists(select 1 from solutions so where so.question_id = q.id) as sol
         from marks m join questions q on q.id = m.question_id join sections s on s.id = q.section_id join books b on b.id = s.book_id
         where m.user_id = ${userId} order by m.created_at desc limit 200`
     : [];
@@ -102,7 +103,7 @@ export default async function MePage() {
 
       <h2>나중에 확인할 문제 ({marked.length})</h2>
       <p className="muted small">채점 결과 화면에서 ☆를 눌러 표시한 문제예요. 맞았더라도 헷갈린 문제를 모아 두고 해설로 확인하세요.</p>
-      {marked.length === 0 ? <p className="empty">표시한 문제가 없어요.</p> : <MarkedList items={marked} />}
+      {marked.length === 0 ? <p className="empty">표시한 문제가 없어요.</p> : <MarkedList items={marked} member={!!me?.username} />}
 
       <h2>단원별 정답률</h2>
       {books.size === 0 ? (

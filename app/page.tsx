@@ -6,6 +6,7 @@ import { dueCount } from "@/lib/study";
 import { listBooks } from "@/lib/books";
 import { CATEGORIES } from "@/lib/categories";
 import BookList from "./ui/BookList";
+import Schedule from "./ui/Schedule";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await connection();
@@ -27,6 +28,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
           <button className="btn primary">검색</button>
         </form>
       </section>
+
+      {!q && <Schedule days={14} compact />}
 
       {due > 0 && (
         <div className="banner">

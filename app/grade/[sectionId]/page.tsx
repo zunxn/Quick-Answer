@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { canSeeBook, wrongQuestionIds } from "@/lib/queries";
-import { getUserId, isAdmin } from "@/lib/user";
+import { currentUser, getUserId, isAdmin } from "@/lib/user";
 import { baseNumber } from "@/lib/normalize";
 import GradeForm from "./GradeForm";
 import { aiEnabled } from "@/lib/ai";
@@ -44,6 +44,7 @@ export default async function GradePage({
     questions = questions.filter((q) => wrong.has(q.id)) as typeof questions;
   }
 
+  const member = !!(await currentUser())?.username || (await isAdmin());
   const markedIds = userId
     ? (await sql<{ question_id: number }[]>`
         select m.question_id from marks m join questions q on q.id = m.question_id
@@ -75,6 +76,7 @@ export default async function GradePage({
           initialRetry={retry}
           aiOn={aiEnabled()}
           markedIds={markedIds}
+          member={member}
         />
       )}
     </>

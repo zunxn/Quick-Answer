@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { importBookAction, resetPasswordAction, summarizeFeedbackAction } from "../actions";
+import { importBookAction, importSolutionsAction, resetPasswordAction, summarizeFeedbackAction } from "../actions";
 import type { FeedbackSummary } from "@/lib/ai";
 
 export function ImportBook() {
@@ -95,6 +95,51 @@ export function ResetPassword() {
           임시 비밀번호 만들기
         </button>
       </div>
+      {msg && <p className="info">{msg}</p>}
+    </div>
+  );
+}
+
+// 해설 이미지 팩(.json): { title, items: [{ s, label, mime, data }] } → 작게 나눠 전송
+export function ImportSolutions() {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="secbox">
+      <strong>해설 이미지 가져오기</strong>
+      <p className="muted small">Claude가 만든 해설 팩 파일(…-solutions.json)을 올리세요. 문제집 데이터를 먼저 올린 뒤에 해야 해요. 로그인한 회원에게만 보여요.</p>
+      <input
+        type="file"
+        accept=".json,application/json"
+        disabled={busy}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          setBusy(true);
+          try {
+            const pack = JSON.parse(await f.text()) as { title: string; items: { s: number; label: string; mime: string; data: string }[] };
+            let saved = 0, missing = 0;
+            for (let i = 0; i < pack.items.length; ) {
+              const batch: typeof pack.items = [];
+              let size = 0;
+              while (i < pack.items.length && batch.length < 200 && size + pack.items[i].data.length < 2_500_000) {
+                size += pack.items[i].data.length;
+                batch.push(pack.items[i++]);
+              }
+              const r = await importSolutionsAction(pack.title, batch);
+              if (r.error) { setMsg(r.error); return; }
+              saved += r.saved; missing += r.missing;
+              setMsg(`'${pack.title}' 해설 올리는 중… ${saved}/${pack.items.length}`);
+            }
+            setMsg(`'${pack.title}' 해설 ${saved}개 저장 완료${missing ? ` (못 찾은 문항 ${missing}개)` : ""}`);
+          } catch {
+            setMsg("파일을 읽지 못했어요. 해설 팩 파일이 맞는지 확인해 주세요.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
       {msg && <p className="info">{msg}</p>}
     </div>
   );

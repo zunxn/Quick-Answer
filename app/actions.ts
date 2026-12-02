@@ -17,6 +17,7 @@ export type GradeItem = {
   isCorrect: boolean | null;
   answer?: string; // 직접 확인 문항에만
   points?: string[]; // 서술형 채점 포인트 (제출 후에만 공개)
+  sol?: boolean; // 해설 이미지 있음
   ref: string;
   rate: number | null;
   solvers: number;
@@ -87,6 +88,10 @@ export async function gradeAction(
       order by a.user_id, i.question_id, a.id
     ) t group by question_id`;
   const statOf = new Map(stats.map((s) => [s.question_id, s]));
+  const withSol = new Set(
+    (await sql<{ question_id: number }[]>`
+      select question_id from solutions where question_id = any(${graded.map((g) => g.question_id)})`).map((r) => r.question_id),
+  );
 
   revalidatePath("/", "layout");
   return {
@@ -102,6 +107,7 @@ export async function gradeAction(
         ...(q.kind === "self" ? { answer: displayAnswer(q.answer) } : {}),
         ...(q.kind === "essay" ? { points: parsePoints(q.points) } : {}),
         ref: q.ref,
+        sol: withSol.has(g.question_id),
         rate: s?.rate ?? null,
         solvers: s?.solvers ?? 0,
       };
@@ -410,6 +416,33 @@ export async function fixAnswerAction(questionId: number, answer: string, points
 export async function resolveReportAction(formData: FormData) {
   await requireAdmin();
   await sql`update reports set status = 'resolved' where id = ${Number(formData.get("id"))}`;
+  revalidatePath("/admin");
+}
+
+// 해설 이미지 팩 가져오기 (여러 번에 나눠 호출): items = [{s: 단원 순서, label, mime, data(base64)}]
+export async function importSolutionsAction(title: string, items: { s: number; label: string; mime: string; data: string }[]): Promise<{ saved: number; missing: number; error?: string }> {
+  await requireAdmin();
+  const [book] = await sql`select id from books where title = ${title}`;
+  if (!book) return { saved: 0, missing: items.length, error: `'${title}' 문제집이 없어요. 먼저 문제집 데이터를 올려 주세요.` };
+  const qs = await sql<{ id: number; ord: number; label: string }[]>`
+    select q.id, s.ord, q.label from questions q join sections s on s.id = q.section_id where s.book_id = ${book.id}`;
+  const key = (s: number, l: string) => `${s}|${l}`;
+  const idOf = new Map(qs.map((q) => [key(q.ord, q.label), q.id]));
+  let saved = 0, missing = 0;
+  for (const it of items.slice(0, 200)) {
+    const qid = idOf.get(key(it.s, it.label));
+    if (!qid || !/^image\/(webp|jpeg|png)$/.test(it.mime) || !/^[A-Za-z0-9+/=]+$/.test(it.data)) { missing++; continue; }
+    await sql`insert into solutions (question_id, mime, data) values (${qid}, ${it.mime}, ${Buffer.from(it.data, "base64")})
+              on conflict (question_id) do update set mime = excluded.mime, data = excluded.data`;
+    saved++;
+  }
+  return { saved, missing };
+}
+
+export async function removeSolutionsAction(formData: FormData) {
+  await requireAdmin();
+  await sql`delete from solutions where question_id in (
+    select q.id from questions q join sections s on s.id = q.section_id where s.book_id = ${Number(formData.get("id"))})`;
   revalidatePath("/admin");
 }
 

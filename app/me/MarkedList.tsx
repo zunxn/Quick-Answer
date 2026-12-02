@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { markAction, revealMarkedAction } from "../study-actions";
+import SolutionModal from "../ui/SolutionModal";
 
-type Item = { question_id: number; label: string; kind: string; ref: string; section_id: number; section: string; grp: string; title: string };
+type Item = { question_id: number; label: string; kind: string; ref: string; section_id: number; section: string; grp: string; title: string; sol: boolean };
 
-export default function MarkedList({ items }: { items: Item[] }) {
+export default function MarkedList({ items, member }: { items: Item[]; member: boolean }) {
+  const [sol, setSol] = useState<Item | null>(null);
   const [list, setList] = useState(items);
   const [shown, setShown] = useState<Record<number, { answer?: string; points?: string[] }>>({});
   const [pending, start] = useTransition();
   return (
+    <>
+    {sol && <SolutionModal qid={sol.question_id} label={sol.label} member={member} onClose={() => setSol(null)} />}
     <ul className="list">
       {list.map((it) => {
         const s = shown[it.question_id];
@@ -21,6 +25,7 @@ export default function MarkedList({ items }: { items: Item[] }) {
                 <Link href={`/grade/${it.section_id}`}>{it.title} — {[it.grp, it.section].filter(Boolean).join(" · ")}</Link> {it.label}번
               </strong>
               <span className="row">
+                {it.sol && <button className="btn" onClick={() => setSol(it)}>해설</button>}
                 {!s && (
                   <button className="btn" disabled={pending} onClick={() => start(async () => {
                     const r = await revealMarkedAction(it.question_id);
@@ -42,5 +47,6 @@ export default function MarkedList({ items }: { items: Item[] }) {
         );
       })}
     </ul>
+    </>
   );
 }

@@ -128,4 +128,61 @@ create table if not exists marks (
   primary key (user_id, question_id)
 );
 create index if not exists attempts_user_created on attempts(user_id, created_at);
+
+-- v0.7: 갤러리(게시판), 공지, 학사 일정, 해설 이미지
+create table if not exists posts (
+  id serial primary key,
+  user_id uuid references users(id) on delete set null,
+  by_admin boolean not null default false,
+  board text not null default 'free',
+  title text not null,
+  body text not null,
+  is_notice boolean not null default false,
+  likes int not null default 0,
+  comment_count int not null default 0,
+  views int not null default 0,
+  deleted boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_list on posts(deleted, is_notice, id desc);
+create index if not exists posts_board on posts(board, id desc);
+create table if not exists comments (
+  id serial primary key,
+  post_id int not null references posts(id) on delete cascade,
+  user_id uuid references users(id) on delete set null,
+  by_admin boolean not null default false,
+  body text not null,
+  deleted boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists comments_post on comments(post_id, id);
+create table if not exists post_likes (
+  post_id int not null references posts(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  primary key (post_id, user_id)
+);
+create table if not exists post_reports (
+  id serial primary key,
+  post_id int references posts(id) on delete cascade,
+  comment_id int references comments(id) on delete cascade,
+  user_id uuid references users(id) on delete set null,
+  reason text not null default '',
+  status text not null default 'open',
+  created_at timestamptz not null default now()
+);
+create table if not exists events (
+  id serial primary key,
+  title text not null,
+  kind text not null default '기타',
+  on_date date not null,
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists events_date on events(on_date);
+create table if not exists solutions (
+  question_id int primary key references questions(id) on delete cascade,
+  mime text not null,
+  data bytea not null
+);
+alter table users add column if not exists banned boolean not null default false;
 `;

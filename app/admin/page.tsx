@@ -3,10 +3,12 @@ import { sql } from "@/lib/db";
 import { adminPassword, isAdmin } from "@/lib/user";
 import { aiEnabled } from "@/lib/ai";
 import { CATEGORIES } from "@/lib/categories";
-import { adminLoginAction, approveBookAction, deleteBookAction, setCategoryAction } from "../actions";
-import { FeedbackReport, ImportBook, ResetPassword } from "./AdminTools";
+import { adminLoginAction, approveBookAction, deleteBookAction, removeSolutionsAction, setCategoryAction } from "../actions";
+import { FeedbackReport, ImportBook, ImportSolutions, ResetPassword } from "./AdminTools";
 import Reports, { type ReportRow } from "./Reports";
 import { REPORT_KINDS } from "@/lib/reports";
+import { EVENT_KINDS } from "@/lib/board";
+import { addEventAction, banUserAction, deleteEventAction, resolvePostReportAction } from "../board-actions";
 
 export const metadata = { robots: "noindex" };
 
@@ -37,7 +39,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
            (select count(*)::int from questions q join sections s on s.id = q.section_id where s.book_id = b.id) as questions,
            (select count(*)::int from questions q join sections s on s.id = q.section_id where s.book_id = b.id and q.kind = 'essay') as essays,
            (select count(*)::int from attempts a join sections s on s.id = a.section_id where s.book_id = b.id) as attempts,
-           (select coalesce(array_agg(u.id order by u.id), '{}') from uploads u where u.book_id = b.id) as uploads
+           (select coalesce(array_agg(u.id order by u.id), '{}') from uploads u where u.book_id = b.id) as uploads,
+           (select count(*)::int from solutions so join questions q on q.id = so.question_id join sections s on s.id = q.section_id where s.book_id = b.id) as sols
     from books b order by b.status desc, b.category, b.created_at desc`;
   // ── 학급 테스트 지표 ──
   const [m] = await sql`
@@ -77,6 +80,16 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     points: (() => { try { return JSON.parse(r.points || "[]"); } catch { return []; } })(),
     ref: r.ref,
   }));
+  const events = await sql<{ id: number; title: string; kind: string; d: string; note: string }[]>`
+    select id, title, kind, to_char(on_date, 'YYYY-MM-DD') as d, note from events
+    where on_date >= (now() at time zone 'Asia/Seoul')::date - 7 order by on_date limit 50`;
+  const postReports = await sql`
+    select r.id, r.reason, r.created_at, r.post_id, r.comment_id,
+           coalesce(p.title, (select title from posts where id = c.post_id)) as title,
+           coalesce(c.post_id, r.post_id) as link_id, c.body as cbody,
+           (select username from users where id = coalesce(p.user_id, c.user_id)) as author
+    from post_reports r left join posts p on p.id = r.post_id left join comments c on c.id = r.comment_id
+    where r.status = 'open' order by r.id desc limit 50`;
   const maxDaily = Math.max(1, ...daily.map((d) => d.n));
   const pctOf = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
 
@@ -123,6 +136,45 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </details>
       )}
 
+      <h2>학사 일정 (홈·갤러리에 D-day로 표시)</h2>
+      <form action={addEventAction} className="form eventform">
+        <div className="row">
+          <select name="kind" defaultValue="시험" aria-label="종류">{EVENT_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+          <input type="date" name="date" required aria-label="날짜" />
+        </div>
+        <input name="title" placeholder="예: 2학기 기말고사 / 화학 수행평가(실험 보고서)" maxLength={80} required />
+        <input name="note" placeholder="메모 (선택, 예: 범위 Ⅲ단원까지)" maxLength={200} />
+        <button className="btn primary">일정 추가</button>
+      </form>
+      <ul className="list">
+        {events.map((e) => (
+          <li key={e.id} className="card sec">
+            <div><strong>{e.d} · {e.kind} · {e.title}</strong>{e.note && <span className="muted">{e.note}</span>}</div>
+            <form action={deleteEventAction}><input type="hidden" name="id" value={e.id} /><button className="btn ghost">삭제</button></form>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">전체 공지는 갤러리 → 글쓰기에서 &lsquo;전체 공지로 올리기&rsquo;를 체크하면 맨 위에 고정돼요. 모든 글·댓글에 삭제 버튼이 보여요.</p>
+
+      <h2>갤러리 신고 ({postReports.length})</h2>
+      {postReports.length === 0 ? <p className="muted">신고된 글이 없어요.</p> : (
+        <ul className="list">
+          {postReports.map((r) => (
+            <li key={r.id} className="card">
+              <strong><Link href={`/board/${r.link_id}`}>{r.title ?? "(삭제된 글)"}</Link> {r.comment_id ? <span className="tag warn">댓글</span> : <span className="tag warn">글</span>}</strong>
+              {r.cbody && <span className="report-body">{r.cbody}</span>}
+              <span className="muted small">작성자 {r.author ?? "-"} · 신고 사유: {r.reason || "(없음)"} · {dt(r.created_at)}</span>
+              <form action={resolvePostReportAction}><input type="hidden" name="id" value={r.id} /><button className="btn">처리 완료</button></form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form action={banUserAction} className="row">
+        <input name="username" placeholder="아이디" aria-label="이용 제한할 아이디" />
+        <select name="on" aria-label="제한 여부"><option value="1">글쓰기 제한</option><option value="0">제한 해제</option></select>
+        <button className="btn">적용</button>
+      </form>
+
       <h2>정답 오류 신고 ({reports.length})</h2>
       <Reports rows={reports} />
 
@@ -145,6 +197,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       <h2>문제집</h2>
       <ImportBook />
+      <ImportSolutions />
       <ul className="list">
         {books.map((b) => (
           <li key={b.id} className="card">
@@ -159,6 +212,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     <button className="btn primary">승인</button>
                   </form>
                 )}
+                {b.sols > 0 && (
+                  <form action={removeSolutionsAction}>
+                    <input type="hidden" name="id" value={b.id} />
+                    <button className="btn ghost">해설 내리기</button>
+                  </form>
+                )}
                 <form action={deleteBookAction}>
                   <input type="hidden" name="id" value={b.id} />
                   <button className="btn ghost">삭제</button>
@@ -166,7 +225,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               </div>
             </div>
             <span className="muted">
-              {b.subject} · {b.questions}문항{b.essays ? ` (서술형 ${b.essays})` : ""} · 채점 {b.attempts}회 · {dt(b.created_at)}
+              {b.subject} · {b.questions}문항{b.essays ? ` (서술형 ${b.essays})` : ""} · 해설 이미지 {b.sols}개 · 채점 {b.attempts}회 · {dt(b.created_at)}
             </span>
             <form action={setCategoryAction} className="row">
               <input type="hidden" name="id" value={b.id} />

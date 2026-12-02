@@ -12,6 +12,7 @@ import {
 } from "../../actions";
 import { markAction, reportAction } from "../../study-actions";
 import { REPORT_KINDS } from "@/lib/reports";
+import SolutionModal from "../../ui/SolutionModal";
 
 type Kind = "choice" | "short" | "self" | "essay";
 type Q = { id: number; label: string; kind: Kind };
@@ -30,13 +31,16 @@ export default function GradeForm({
   initialRetry,
   aiOn,
   markedIds,
+  member,
 }: {
   sectionId: number;
   questions: Q[];
   initialRetry: boolean;
   aiOn: boolean;
   markedIds: number[];
+  member: boolean;
 }) {
+  const [solOpen, setSolOpen] = useState<Q | null>(null);
   const [marked, setMarked] = useState<Set<number>>(() => new Set(markedIds));
   const [reportOpen, setReportOpen] = useState(false);
   const [report, setReport] = useState({ qid: 0, kind: "answer", body: "" });
@@ -295,7 +299,11 @@ export default function GradeForm({
                     </div>
                   )}
                   {e && e !== "pending" && e.status !== "graded" && <p className="muted small">{e.message}</p>}
-                  {it.ref && <span className="muted small">자세한 풀이: {it.ref}</span>}
+                  {it.sol ? (
+                    <button className="btn" onClick={() => setSolOpen(q)}>해설 보기</button>
+                  ) : (
+                    it.ref && <span className="muted small">자세한 풀이: {it.ref}</span>
+                  )}
                 </div>
               );
             })}
@@ -359,7 +367,11 @@ export default function GradeForm({
                 {q.kind !== "essay" && <span className="mine">{values[q.id] || "–"}</span>}
                 {q.kind === "essay" && <span className="mine">서술형</span>}
                 {answers && st === "ng" && answers[q.id] && <span className="ans">정답 {answers[q.id]}</span>}
-                {(st === "ng" || marked.has(q.id)) && it?.ref && <span className="ref">{it.ref}</span>}
+                {it?.sol ? (
+                  <button type="button" className={`solbtn ${st === "ng" || marked.has(q.id) ? "hot" : ""}`} onClick={() => setSolOpen(q)}>해설</button>
+                ) : (
+                  (st === "ng" || marked.has(q.id)) && it?.ref && <span className="ref">{it.ref}</span>
+                )}
                 {it && it.solvers >= 3 && it.rate !== null && (
                   <span className="rate">정답률 {Math.round(it.rate * 100)}%</span>
                 )}
@@ -378,6 +390,8 @@ export default function GradeForm({
             </p>
           );
         })()}
+
+        {solOpen && <SolutionModal qid={solOpen.id} label={solOpen.label} member={member} onClose={() => setSolOpen(null)} />}
 
         <div className="secbox">
           {!reportOpen ? (
