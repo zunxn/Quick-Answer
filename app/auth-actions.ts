@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
-import { getUserId, hashPassword, setUserCookie, verifyPassword } from "@/lib/user";
+import { currentUser, getUserId, hashPassword, setUserCookie, verifyPassword } from "@/lib/user";
 
 const NAME = /^[a-zA-Z0-9_가-힣]{3,20}$/;
 type Result = { error: string; username?: string } | void;
@@ -32,6 +32,9 @@ async function mergeAnonymous(fromId: string | null, toId: string) {
     await tx`insert into marks (user_id, question_id, created_at)
              select ${toId}, question_id, created_at from marks where user_id = ${fromId}
              on conflict do nothing`;
+    await tx`insert into exam_scopes (user_id, event_id, section_id)
+             select ${toId}, event_id, section_id from exam_scopes where user_id = ${fromId} on conflict do nothing`;
+    await tx`update posts set user_id = ${toId} where user_id = ${fromId}`;
     await tx`delete from users where id = ${fromId}`;
   });
 }
@@ -87,4 +90,18 @@ export async function logoutAction() {
   (await cookies()).delete("uid");
   revalidatePath("/", "layout");
   redirect("/");
+}
+
+// 비밀번호 바꾸기 (임시 비밀번호를 받은 뒤 등)
+export async function changePasswordAction(_prev: { error?: string; ok?: boolean } | undefined, form: FormData): Promise<{ error?: string; ok?: boolean }> {
+  const me = await currentUser();
+  if (!me?.username) return { error: "로그인해 주세요." };
+  const cur = String(form.get("current") ?? "");
+  const next = String(form.get("next") ?? "");
+  if (next.length < 6 || next.length > 100) return { error: "새 비밀번호는 6자 이상으로 정해 주세요." };
+  if (next !== String(form.get("next2") ?? "")) return { error: "새 비밀번호 확인이 일치하지 않아요." };
+  const [u] = await sql<{ password_hash: string | null }[]>`select password_hash from users where id = ${me.id}`;
+  if (!(await verifyPassword(cur, u?.password_hash ?? null))) return { error: "지금 비밀번호가 맞지 않아요." };
+  await sql`update users set password_hash = ${await hashPassword(next)} where id = ${me.id}`;
+  return { ok: true };
 }

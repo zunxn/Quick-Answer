@@ -245,3 +245,20 @@ label.fields.wide { display: grid; gap: 4px; font-size: .85rem; font-weight: 600
 .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 16px; overflow-y: auto; }
 .modal { background: var(--card); border-radius: 14px; padding: 12px; width: 100%; max-width: 720px; display: grid; gap: 8px; }
 .solimg { width: 100%; height: auto; border-radius: 8px; background: #fff; }
+
+/* v0.8 설치 안내 */
+.install { position: fixed; left: 12px; right: 12px; bottom: 70px; z-index: 30; max-width: 520px; margin: 0 auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--brand); border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.install > div:nth-child(2) { flex: 1; min-width: 180px; }
+.install p { margin: 2px 0 0; }
+.install-icon { font-size: 1.6rem; }
+.banner.exam { align-items: center; }
+.banner.exam p { margin: 2px 0 0; }
+.big-dday { font-size: 1.6rem; color: var(--brand); font-variant-numeric: tabular-nums; }
+.scopelist { display: grid; gap: 4px; }
+.scopegrp { margin-top: 8px; font-weight: 700; }
+.photo-pick { justify-self: start; cursor: pointer; }
+.postimgs { display: grid; gap: 8px; margin-top: 12px; }
+.postimgs img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.pwnote { background: var(--ok-bg); border-radius: 12px; padding: 10px 14px; font-size: .88rem; }
+.pwnote ul { margin: 6px 0 0; padding-left: 18px; }
+.pwnote li { margin: 3px 0; }

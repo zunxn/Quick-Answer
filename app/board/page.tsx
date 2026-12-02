@@ -6,7 +6,7 @@ import Schedule from "../ui/Schedule";
 
 export const metadata = { title: "갤러리 — 빠른답지", robots: "noindex" };
 
-type Row = { id: number; board: string; title: string; likes: number; comment_count: number; views: number; created_at: Date; by_admin: boolean; is_notice: boolean; author: string | null };
+type Row = { id: number; board: string; title: string; photos: number; likes: number; comment_count: number; views: number; created_at: Date; by_admin: boolean; is_notice: boolean; author: string | null };
 
 export default async function BoardPage({ searchParams }: { searchParams: Promise<{ b?: string; page?: string }> }) {
   const sp = await searchParams;
@@ -26,11 +26,11 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
     );
 
   const notices = await sql<Row[]>`
-    select p.id, p.board, p.title, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author
+    select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author
     from posts p left join users u on u.id = p.user_id
     where p.is_notice and not p.deleted order by p.id desc limit 5`;
   const rows = await sql<Row[]>`
-    select p.id, p.board, p.title, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author
+    select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author
     from posts p left join users u on u.id = p.user_id
     where not p.deleted and not p.is_notice
       and (${tab}::text = 'all' or (${tab}::text = 'best' and p.likes >= ${BEST_LIKES}) or p.board = ${tab})
@@ -42,6 +42,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         <span className="ptag">{p.is_notice ? "공지" : BOARDS[p.board as keyof typeof BOARDS]}</span>
         <span className="ptitle">
           {p.title}
+          {p.photos > 0 && " 📷"}
           {p.comment_count > 0 && <b className="ccount"> [{p.comment_count}]</b>}
         </span>
         <span className="pmeta muted small">

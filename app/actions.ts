@@ -396,7 +396,7 @@ export async function resetPasswordAction(username: string): Promise<{ message: 
   if (!u) return { message: "그런 아이디가 없어요." };
   const temp = randomBytes(6).toString("base64url").replace(/[-_]/g, "x");
   await sql`update users set password_hash = ${await hashPassword(temp)} where id = ${u.id}`;
-  return { message: `'${name}'의 임시 비밀번호: ${temp} (학생에게 전달하세요)` };
+  return { message: `'${name}'의 임시 비밀번호: ${temp} (학생에게 전달하고, 로그인 후 '비밀번호 바꾸기'로 직접 바꾸라고 알려 주세요)` };
 }
 
 // 신고 처리: 정답 고치기, 해결 표시

@@ -22,6 +22,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const comments = await sql<{ id: number; body: string; created_at: Date; by_admin: boolean; deleted: boolean; user_id: string | null; author: string | null }[]>`
     select c.id, c.body, c.created_at, c.by_admin, c.deleted, c.user_id, u.username as author
     from comments c left join users u on u.id = c.user_id where c.post_id = ${id} order by c.id`;
+  const imgs = await sql<{ id: number }[]>`select id from post_images where post_id = ${id} order by id`;
   const liked = me ? (await sql`select 1 from post_likes where post_id = ${id} and user_id = ${me.id}`).length > 0 : false;
 
   return (
@@ -32,6 +33,16 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         <h1>{p.title}</h1>
         <p className="muted small">{p.by_admin ? "관리자" : p.author ?? "탈퇴한 회원"} · {ago(p.created_at)} · 조회 {p.views}</p>
         <div className="pbody">{p.body}</div>
+        {imgs.length > 0 && (
+          <div className="postimgs">
+            {imgs.map((im) => (
+              <a key={im.id} href={`/board/img/${im.id}`} target="_blank" rel="noopener">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/board/img/${im.id}`} alt="첨부 사진" loading="lazy" />
+              </a>
+            ))}
+          </div>
+        )}
       </article>
       <PostActions
         postId={id}

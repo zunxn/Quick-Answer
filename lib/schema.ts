@@ -185,4 +185,26 @@ create table if not exists solutions (
   data bytea not null
 );
 alter table users add column if not exists banned boolean not null default false;
+
+-- v0.8: 시험 대비 범위(학생별), 갤러리 사진, 해설 열람 기록
+create table if not exists exam_scopes (
+  user_id uuid not null references users(id) on delete cascade,
+  event_id int not null references events(id) on delete cascade,
+  section_id int not null references sections(id) on delete cascade,
+  primary key (user_id, event_id, section_id)
+);
+create table if not exists post_images (
+  id serial primary key,
+  post_id int not null references posts(id) on delete cascade,
+  mime text not null,
+  data bytea not null
+);
+create index if not exists post_images_post on post_images(post_id);
+create table if not exists sol_views (
+  id serial primary key,
+  question_id int not null,
+  user_id uuid,
+  created_at timestamptz not null default now()
+);
+create index if not exists sol_views_created on sol_views(created_at);
 `;

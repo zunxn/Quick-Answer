@@ -3,6 +3,8 @@ import { connection } from "next/server";
 import { sql } from "@/lib/db";
 import { getUserId } from "@/lib/user";
 import { dueCount } from "@/lib/study";
+import { scopeStats, upcomingExams } from "@/lib/exam";
+import { dday } from "@/lib/board";
 import { listBooks } from "@/lib/books";
 import { CATEGORIES } from "@/lib/categories";
 import BookList from "./ui/BookList";
@@ -17,6 +19,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
   const countOf = new Map(counts.map((c) => [c.category, c.n]));
   const results = q ? await listBooks(userId, { q }) : [];
   const due = userId && !q ? await dueCount(userId) : 0;
+  const exam = !q ? (await upcomingExams()).find((e) => e.kind === "시험") : undefined;
+  const scope = exam && userId ? await scopeStats(userId, exam.id) : [];
+  const sTotal = scope.reduce((n, s) => n + s.total, 0), sSolved = scope.reduce((n, s) => n + s.solved, 0), sWrong = scope.reduce((n, s) => n + s.wrong, 0);
 
   return (
     <>
@@ -29,6 +34,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
         </form>
       </section>
 
+      {exam && (
+        <div className="banner exam">
+          <span>
+            <b className="big-dday">{dday(exam.d)}</b> <b>{exam.title}</b>
+            <br />
+            <span className="muted small">
+              {scope.length ? `범위 진행률 ${sTotal ? Math.round((sSolved / sTotal) * 100) : 0}% · 범위 오답 ${sWrong}개` : "내 시험 범위를 정하면 남은 문제와 하루 목표를 알려 줘요."}
+            </span>
+          </span>
+          <Link className="btn primary" href={`/exam?e=${exam.id}`}>{scope.length ? "시험 대비" : "범위 정하기"}</Link>
+        </div>
+      )}
       {!q && <Schedule days={14} compact />}
 
       {due > 0 && (

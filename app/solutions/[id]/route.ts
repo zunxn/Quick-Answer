@@ -9,6 +9,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!Number.isInteger(id)) return new Response("not found", { status: 404 });
   const [row] = await sql<{ mime: string; data: Buffer }[]>`select mime, data from solutions where question_id = ${id}`;
   if (!row) return new Response("not found", { status: 404 });
+  await sql`insert into sol_views (question_id, user_id) values (${id}, ${me?.id ?? null})`;
   return new Response(new Uint8Array(row.data), {
     headers: { "content-type": row.mime, "cache-control": "private, max-age=86400", "x-robots-tag": "noindex, noimageindex" },
   });

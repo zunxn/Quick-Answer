@@ -3,14 +3,16 @@ import Link from "next/link";
 import { connection } from "next/server";
 import "./globals.css";
 import FeedbackWidget from "./ui/FeedbackWidget";
+import InstallPrompt from "./ui/InstallPrompt";
 import { ensureSchema } from "@/lib/migrate";
 import { currentUser } from "@/lib/user";
 
 export const metadata: Metadata = {
   title: "빠른답지 — 한 번에 풀고, 한 번에 채점",
-  description: "답만 따다닥 입력하면 바로 채점. 정답은 숨기고 틀린 번호만 알려주고, 서술형은 AI가 채점합니다.",
+  description: "답만 따다닥 입력하면 바로 채점. 정답은 숨기고 틀린 번호만 알려주고, 오답 복습과 해설, 시험 대비까지.",
+  appleWebApp: { capable: true, title: "빠른답지", statusBarStyle: "default" },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#2456e6" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   await connection(); // 모든 페이지는 요청 시점에 렌더링 (빌드 때 DB에 접속하지 않음)
@@ -25,8 +27,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </Link>
           <nav>
             <Link href="/me">내 학습</Link>
+            <Link href="/exam">시험 대비</Link>
             <Link href="/board">갤러리</Link>
-            <Link href="/register">문제집 등록</Link>
             <Link href="/login">{me?.username ?? "로그인"}</Link>
           </nav>
         </header>
@@ -36,6 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link href="/privacy">개인정보 안내</Link>
           <Link href="/register">문제집 등록</Link>
         </footer>
+        <InstallPrompt />
         <FeedbackWidget />
       </body>
     </html>

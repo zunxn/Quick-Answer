@@ -89,6 +89,7 @@ export function ResetPassword() {
   return (
     <div className="secbox">
       <strong>학생 비밀번호 초기화</strong>
+      <p className="muted small">학생 비밀번호는 되돌릴 수 없는 암호값으로만 저장돼서 관리자도 볼 수 없어요. 여기서는 새 임시 비밀번호만 만들 수 있고, 학생이 로그인 후 직접 바꾸면 그 비밀번호도 알 수 없어요.</p>
       <div className="row">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="아이디" aria-label="아이디" />
         <button className="btn" disabled={pending || !name.trim()} onClick={() => start(async () => setMsg((await resetPasswordAction(name)).message))}>

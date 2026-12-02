@@ -33,7 +33,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
            (select count(*)::int from attempts) as attempts,
            (select count(*)::int from attempts where created_at > now() - interval '1 day') as attempts_24h,
            (select count(distinct user_id)::int from attempts where created_at > now() - interval '7 days') as active_7d,
-           (select count(*)::int from ai_calls where created_at > now() - interval '1 day') as ai_24h`;
+           (select count(*)::int from ai_calls where created_at > now() - interval '1 day') as ai_24h,
+           (select count(*)::int from sol_views) as sol_views,
+           (select count(distinct user_id)::int from sol_views where created_at > now() - interval '7 days') as sol_users_7d`;
   const books = await sql`
     select b.id, b.title, b.subject, b.category, b.status, b.created_at,
            (select count(*)::int from questions q join sections s on s.id = q.section_id where s.book_id = b.id) as questions,
@@ -116,6 +118,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <div><b>{pctOf(m.returned, m.users)}</b>다른 날 다시 옴<span className="muted small"> ({m.returned}명)</span></div>
         <div><b>{pctOf(m.d7, m.d7_base)}</b>1주 뒤에도 사용<span className="muted small"> ({m.d7}/{m.d7_base}명)</span></div>
         <div><b>{m.per_user}</b>1인당 채점 횟수</div>
+        <div><b>{stats.sol_views}</b>해설 열람<span className="muted small"> (7일 {stats.sol_users_7d}명)</span></div>
       </div>
       <p className="muted small">&lsquo;1주 뒤에도 사용&rsquo;은 처음 쓴 지 7일 넘은 사용자 중 7일 이후에도 채점한 비율이에요. 테스트의 핵심 지표예요.</p>
       <div className="daily" role="img" aria-label="최근 14일 일별 채점 수">

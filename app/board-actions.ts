@@ -39,10 +39,22 @@ export async function writePostAction(_prev: Res, form: FormData): Promise<Res> 
   if (!isBoard(board) && !notice) return { error: "말머리를 골라 주세요." };
   if (!title || !body) return { error: "제목과 내용을 입력해 주세요." };
   if (await tooMany(a.userId, "posts", 10)) return { error: "잠시 후에 다시 써 주세요. (1시간에 10개까지)" };
-  const [p] = await sql`
-    insert into posts (user_id, by_admin, board, title, body, is_notice)
-    values (${a.userId}, ${a.admin && !a.userId ? true : a.admin && notice}, ${isBoard(board) ? board : "free"}, ${title}, ${body}, ${notice})
-    returning id`;
+  const files = form.getAll("image").filter((f): f is File => f instanceof File && f.size > 0);
+  if (files.length > 4) return { error: "사진은 4장까지 올릴 수 있어요." };
+  const images: { mime: string; data: Buffer }[] = [];
+  for (const f of files) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return { error: "사진(JPG·PNG)만 올릴 수 있어요." };
+    if (f.size > 1_200_000) return { error: "사진 용량이 너무 커요." };
+    images.push({ mime: f.type, data: Buffer.from(await f.arrayBuffer()) });
+  }
+  const p = await sql.begin(async (tx) => {
+    const [row] = await tx`
+      insert into posts (user_id, by_admin, board, title, body, is_notice)
+      values (${a.userId}, ${a.admin && !a.userId ? true : a.admin && notice}, ${isBoard(board) ? board : "free"}, ${title}, ${body}, ${notice})
+      returning id`;
+    for (const im of images) await tx`insert into post_images (post_id, mime, data) values (${row.id}, ${im.mime}, ${im.data})`;
+    return row;
+  });
   revalidatePath("/board");
   redirect(`/board/${p.id}`);
 }
