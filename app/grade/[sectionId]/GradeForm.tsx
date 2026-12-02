@@ -20,7 +20,7 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 // 단답형·서술형 입력용 기호 버튼
-const KEYS = ["√", "π", "²", "³", "^", "/", "≤", "≥", "<", ">", "∞", "±", "·", "→", "ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "㉠", "㉡", "㉢", "(가)", "(나)", "(다)", ","];
+const KEYS = ["○", "×", "√", "π", "²", "³", "^", "/", "≤", "≥", "<", ">", "∞", "±", "·", "→", "ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "㉠", "㉡", "㉢", "(가)", "(나)", "(다)", ","];
 
 const VERDICT_TEXT = { correct: "맞음", partial: "부분 정답", wrong: "틀림" } as const;
 
@@ -104,6 +104,8 @@ export default function GradeForm({
     const next = cur.slice(0, s) + sym + cur.slice(e);
     setValues((v) => ({ ...v, [q.id]: next }));
     requestAnimationFrame(() => {
+      // 그사이 Enter로 다음 칸에 갔으면 커서를 되돌리지 않는다
+      if (document.activeElement !== el && document.activeElement !== document.body) return;
       el.focus();
       el.setSelectionRange(s + sym.length, s + sym.length);
     });

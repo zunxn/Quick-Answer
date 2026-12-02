@@ -7,6 +7,8 @@ export function normalize(s: string): string {
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[−–—]/g, "-")
+    .replace(/[○◯〇]/g, "o")
+    .replace(/[×✕✗]/g, "x")
     .replace(/루트|sqrt/g, "√")
     .replace(/파이|pi/g, "π")
     .replace(/<=|=</g, "≤")
