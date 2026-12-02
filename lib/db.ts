@@ -27,6 +27,9 @@ export function ensureSchema(): Promise<void> {
 // 모든 쿼리가 스키마 준비를 기다린 뒤 실행되도록 감싼다.
 export const sql: Sql = new Proxy(raw, {
   apply(target, thisArg, args) {
+    // sql`...` (태그 템플릿 쿼리)만 스키마 준비를 기다린다. sql(rows) 같은 도우미 호출은 그대로 통과.
+    const tagged = Array.isArray(args[0]) && "raw" in (args[0] as object);
+    if (!tagged) return Reflect.apply(target, thisArg, args);
     return ensureSchema().then(() => Reflect.apply(target, thisArg, args));
   },
   get(target, prop, receiver) {

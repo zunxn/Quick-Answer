@@ -118,24 +118,40 @@ export function ImportSolutions() {
           e.target.value = "";
           if (!f) return;
           setBusy(true);
+          let pack: { title: string; items: { s: number; label: string; mime: string; data: string }[] };
           try {
-            const pack = JSON.parse(await f.text()) as { title: string; items: { s: number; label: string; mime: string; data: string }[] };
+            pack = JSON.parse(await f.text());
+            if (!pack?.title || !Array.isArray(pack.items)) throw new Error();
+          } catch {
+            setMsg("해설 팩 파일이 아니에요. '…-solutions.json' 파일을 골라 주세요.");
+            setBusy(false);
+            return;
+          }
+          try {
             let saved = 0, missing = 0;
             for (let i = 0; i < pack.items.length; ) {
               const batch: typeof pack.items = [];
               let size = 0;
-              while (i < pack.items.length && batch.length < 200 && size + pack.items[i].data.length < 2_500_000) {
+              while (i < pack.items.length && batch.length < 60 && (batch.length === 0 || size + pack.items[i].data.length < 1_500_000)) {
                 size += pack.items[i].data.length;
                 batch.push(pack.items[i++]);
               }
-              const r = await importSolutionsAction(pack.title, batch);
+              let r: Awaited<ReturnType<typeof importSolutionsAction>> | null = null;
+              for (let tries = 0; tries < 3 && !r; tries++) {
+                try {
+                  r = await importSolutionsAction(pack.title, batch);
+                } catch {
+                  await new Promise((ok) => setTimeout(ok, 1500));
+                }
+              }
+              if (!r) { setMsg(`서버 저장 중 오류가 났어요 (${saved}/${pack.items.length}개까지 저장됨). 같은 파일을 다시 올려 주세요 (이미 저장된 건 덮어써요).`); return; }
               if (r.error) { setMsg(r.error); return; }
               saved += r.saved; missing += r.missing;
               setMsg(`'${pack.title}' 해설 올리는 중… ${saved}/${pack.items.length}`);
             }
             setMsg(`'${pack.title}' 해설 ${saved}개 저장 완료${missing ? ` (못 찾은 문항 ${missing}개)` : ""}`);
           } catch {
-            setMsg("파일을 읽지 못했어요. 해설 팩 파일이 맞는지 확인해 주세요.");
+            setMsg("업로드 중 오류가 났어요. 같은 파일을 다시 올려 주세요 (이미 저장된 건 덮어써요).");
           } finally {
             setBusy(false);
           }

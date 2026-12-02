@@ -428,15 +428,20 @@ export async function importSolutionsAction(title: string, items: { s: number; l
     select q.id, s.ord, q.label from questions q join sections s on s.id = q.section_id where s.book_id = ${book.id}`;
   const key = (s: number, l: string) => `${s}|${l}`;
   const idOf = new Map(qs.map((q) => [key(q.ord, q.label), q.id]));
-  let saved = 0, missing = 0;
-  for (const it of items.slice(0, 200)) {
+  let missing = 0;
+  const rows: { question_id: number; mime: string; data: Buffer }[] = [];
+  const seen = new Set<number>();
+  for (const it of items.slice(0, 100)) {
     const qid = idOf.get(key(it.s, it.label));
-    if (!qid || !/^image\/(webp|jpeg|png)$/.test(it.mime) || !/^[A-Za-z0-9+/=]+$/.test(it.data)) { missing++; continue; }
-    await sql`insert into solutions (question_id, mime, data) values (${qid}, ${it.mime}, ${Buffer.from(it.data, "base64")})
-              on conflict (question_id) do update set mime = excluded.mime, data = excluded.data`;
-    saved++;
+    if (!qid || seen.has(qid) || !/^image\/(webp|jpeg|png)$/.test(it.mime) || !/^[A-Za-z0-9+/=]+$/.test(it.data)) { missing++; continue; }
+    seen.add(qid);
+    rows.push({ question_id: qid, mime: it.mime, data: Buffer.from(it.data, "base64") });
   }
-  return { saved, missing };
+  // 한 번의 쿼리로 저장 (서버와 DB가 멀어도 빠르게)
+  if (rows.length)
+    await sql`insert into solutions ${sql(rows)}
+              on conflict (question_id) do update set mime = excluded.mime, data = excluded.data`;
+  return { saved: rows.length, missing };
 }
 
 export async function removeSolutionsAction(formData: FormData) {
