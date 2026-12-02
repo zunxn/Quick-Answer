@@ -161,3 +161,103 @@ export function ImportSolutions() {
     </div>
   );
 }
+
+type SolPack = { title: string; items: { s: number; label: string; mime: string; data: string }[] };
+type Line = { name: string; text: string; state: "wait" | "run" | "ok" | "err" };
+
+async function uploadSolutionPack(pack: SolPack, progress: (t: string) => void): Promise<string> {
+  let saved = 0, missing = 0;
+  for (let i = 0; i < pack.items.length; ) {
+    const batch: SolPack["items"] = [];
+    let size = 0;
+    while (i < pack.items.length && batch.length < 60 && (batch.length === 0 || size + pack.items[i].data.length < 1_500_000)) {
+      size += pack.items[i].data.length;
+      batch.push(pack.items[i++]);
+    }
+    let r: Awaited<ReturnType<typeof importSolutionsAction>> | null = null;
+    for (let tries = 0; tries < 3 && !r; tries++) {
+      try {
+        r = await importSolutionsAction(pack.title, batch);
+      } catch {
+        await new Promise((ok) => setTimeout(ok, 1500));
+      }
+    }
+    if (!r) throw new Error(`서버 저장 중 오류 (${saved}/${pack.items.length}개까지 저장됨). 이 파일만 다시 올려 주세요.`);
+    if (r.error) throw new Error(r.error);
+    saved += r.saved; missing += r.missing;
+    progress(`해설 올리는 중… ${saved}/${pack.items.length}`);
+  }
+  return `해설 ${saved}개 저장${missing ? ` (못 찾은 문항 ${missing}개)` : ""}`;
+}
+
+// 문제집 데이터·해설 팩을 여러 개 한꺼번에: 종류를 알아서 구분하고 문제집 → 해설 순서로 올린다
+export function ImportFiles() {
+  const [lines, setLines] = useState<Line[]>([]);
+  const [busy, setBusy] = useState(false);
+  const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+
+  return (
+    <div className="secbox">
+      <strong>문제집·해설 파일 올리기</strong>
+      <p className="muted small">
+        Claude가 보낸 .json 파일을 <b>여러 개 한꺼번에</b> 고르세요 (문제집 데이터와 해설 팩을 섞어도 돼요). 문제집을 먼저, 해설을 나중에 알아서 올려요.
+        같은 제목의 문제집은 교체되고 그 책의 채점 기록·해설도 지워지니, 해설 팩도 함께 올려 주세요.
+      </p>
+      <input
+        type="file"
+        accept=".json,application/json"
+        multiple
+        disabled={busy}
+        onChange={async (e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (!files.length) return;
+          setBusy(true);
+          // 크기가 작은 문제집 파일이 먼저 오도록 정렬 후 종류 판별
+          const parsed: { name: string; kind: "book" | "sol" | "bad"; data?: unknown; raw?: string }[] = [];
+          for (const f of files) {
+            try {
+              const raw = await f.text();
+              const j = JSON.parse(raw);
+              if (j && Array.isArray(j.sections)) parsed.push({ name: f.name, kind: "book", raw });
+              else if (j && Array.isArray(j.items) && j.title) parsed.push({ name: f.name, kind: "sol", data: j });
+              else parsed.push({ name: f.name, kind: "bad" });
+            } catch {
+              parsed.push({ name: f.name, kind: "bad" });
+            }
+          }
+          const order = [...parsed.filter((p) => p.kind === "book"), ...parsed.filter((p) => p.kind === "sol"), ...parsed.filter((p) => p.kind === "bad")];
+          setLines(order.map((p) => ({ name: p.name, text: p.kind === "bad" ? "빠른답지 파일이 아니에요" : "대기 중", state: p.kind === "bad" ? "err" : "wait" })));
+          for (let i = 0; i < order.length; i++) {
+            const p = order[i];
+            if (p.kind === "bad") continue;
+            set(i, { state: "run", text: p.kind === "book" ? "문제집 올리는 중…" : "해설 올리는 중…" });
+            try {
+              if (p.kind === "book") {
+                const r = await importBookAction(p.raw!);
+                set(i, { state: r.message.includes("등록 완료") ? "ok" : "err", text: r.message });
+              } else {
+                const msg = await uploadSolutionPack(p.data as SolPack, (t) => set(i, { text: t }));
+                set(i, { state: "ok", text: `'${(p.data as SolPack).title}' ${msg}` });
+              }
+            } catch (err) {
+              set(i, { state: "err", text: err instanceof Error ? err.message : "오류가 났어요. 이 파일만 다시 올려 주세요." });
+            }
+          }
+          setBusy(false);
+        }}
+      />
+      {lines.length > 0 && (
+        <ul className="uplist">
+          {lines.map((l, i) => (
+            <li key={i} className={l.state}>
+              <span>{l.state === "ok" ? "✅" : l.state === "err" ? "⚠️" : l.state === "run" ? "⏳" : "•"}</span>
+              <span><b>{l.name}</b><br /><span className="small">{l.text}</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {busy && <p className="muted small">올리는 동안 이 창을 닫지 마세요.</p>}
+    </div>
+  );
+}

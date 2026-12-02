@@ -4,7 +4,7 @@ import { adminPassword, isAdmin } from "@/lib/user";
 import { aiEnabled } from "@/lib/ai";
 import { CATEGORIES } from "@/lib/categories";
 import { adminLoginAction, approveBookAction, deleteBookAction, removeSolutionsAction, setCategoryAction } from "../actions";
-import { FeedbackReport, ImportBook, ImportSolutions, ResetPassword } from "./AdminTools";
+import { FeedbackReport, ImportFiles, ResetPassword } from "./AdminTools";
 import Reports, { type ReportRow } from "./Reports";
 import { REPORT_KINDS } from "@/lib/reports";
 import { EVENT_KINDS } from "@/lib/board";
@@ -199,8 +199,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <ResetPassword />
 
       <h2>문제집</h2>
-      <ImportBook />
-      <ImportSolutions />
+      <ImportFiles />
       <ul className="list">
         {books.map((b) => (
           <li key={b.id} className="card">
