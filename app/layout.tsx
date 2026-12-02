@@ -24,12 +24,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             빠른답지
           </Link>
           <nav>
-            <Link href="/wrong">내 오답</Link>
+            <Link href="/me">내 학습</Link>
             <Link href="/register">문제집 등록</Link>
             <Link href="/login">{me?.username ?? "로그인"}</Link>
           </nav>
         </header>
         <main>{children}</main>
+        <footer className="site-foot">
+          <span>빠른답지 베타</span>
+          <Link href="/privacy">개인정보 안내</Link>
+          <Link href="/register">문제집 등록</Link>
+        </footer>
         <FeedbackWidget />
       </body>
     </html>

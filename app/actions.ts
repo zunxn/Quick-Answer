@@ -393,6 +393,26 @@ export async function resetPasswordAction(username: string): Promise<{ message: 
   return { message: `'${name}'의 임시 비밀번호: ${temp} (학생에게 전달하세요)` };
 }
 
+// 신고 처리: 정답 고치기, 해결 표시
+export async function fixAnswerAction(questionId: number, answer: string, points: string): Promise<{ message: string }> {
+  await requireAdmin();
+  const a = String(answer ?? "").trim().slice(0, 60);
+  const pts = String(points ?? "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8);
+  const [q] = await sql<{ kind: string }[]>`select kind from questions where id = ${questionId}`;
+  if (!q) return { message: "문항이 없습니다." };
+  if (q.kind === "essay" ? pts.length === 0 : !a) return { message: "내용이 비어 있습니다." };
+  if (q.kind === "essay") await sql`update questions set points = ${JSON.stringify(pts)} where id = ${questionId}`;
+  else await sql`update questions set answer = ${a} where id = ${questionId}`;
+  revalidatePath("/", "layout");
+  return { message: "저장했어요. (이미 채점된 기록은 그대로입니다)" };
+}
+
+export async function resolveReportAction(formData: FormData) {
+  await requireAdmin();
+  await sql`update reports set status = 'resolved' where id = ${Number(formData.get("id"))}`;
+  revalidatePath("/admin");
+}
+
 type ImportQuestion = { label: string; kind: string; answer: string; ref?: string; points?: string[] };
 type ImportBook = {
   title: string;

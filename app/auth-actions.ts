@@ -28,6 +28,10 @@ async function mergeAnonymous(fromId: string | null, toId: string) {
     await tx`update books set created_by = ${toId} where created_by = ${fromId}`;
     await tx`update feedback set user_id = ${toId} where user_id = ${fromId}`;
     await tx`update ai_calls set user_id = ${toId} where user_id = ${fromId}`;
+    await tx`update reports set user_id = ${toId} where user_id = ${fromId}`;
+    await tx`insert into marks (user_id, question_id, created_at)
+             select ${toId}, question_id, created_at from marks where user_id = ${fromId}
+             on conflict do nothing`;
     await tx`delete from users where id = ${fromId}`;
   });
 }

@@ -44,6 +44,12 @@ export default async function GradePage({
     questions = questions.filter((q) => wrong.has(q.id)) as typeof questions;
   }
 
+  const markedIds = userId
+    ? (await sql<{ question_id: number }[]>`
+        select m.question_id from marks m join questions q on q.id = m.question_id
+        where m.user_id = ${userId} and q.section_id = ${sectionId}`).map((r) => r.question_id)
+    : [];
+
   return (
     <>
       <p className="crumb"><Link href={`/books/${sec.book_id}`}>← {sec.title}</Link></p>
@@ -68,6 +74,7 @@ export default async function GradePage({
           questions={questions.map((q) => ({ id: q.id, label: q.label, kind: q.kind }))}
           initialRetry={retry}
           aiOn={aiEnabled()}
+          markedIds={markedIds}
         />
       )}
     </>

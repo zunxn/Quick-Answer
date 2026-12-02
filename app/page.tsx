@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { sql } from "@/lib/db";
 import { getUserId } from "@/lib/user";
+import { dueCount } from "@/lib/study";
 import { listBooks } from "@/lib/books";
 import { CATEGORIES } from "@/lib/categories";
 import BookList from "./ui/BookList";
@@ -14,6 +15,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
     select category, count(*)::int as n from books where status = 'approved' group by category`;
   const countOf = new Map(counts.map((c) => [c.category, c.n]));
   const results = q ? await listBooks(userId, { q }) : [];
+  const due = userId && !q ? await dueCount(userId) : 0;
 
   return (
     <>
@@ -25,6 +27,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
           <button className="btn primary">검색</button>
         </form>
       </section>
+
+      {due > 0 && (
+        <div className="banner">
+          <span>📌 오늘 복습할 문제가 <b>{due}개</b> 있어요. 틀린 지 하루가 지난 문제예요.</span>
+          <Link className="btn primary" href="/me">복습하러 가기</Link>
+        </div>
+      )}
 
       {q ? (
         results.length === 0 ? (

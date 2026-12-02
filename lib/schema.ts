@@ -109,4 +109,23 @@ create table if not exists login_attempts (
 create index if not exists login_attempts_name on login_attempts (lower(username), created_at);
 alter table questions add column if not exists points text not null default '';
 alter table attempt_items add column if not exists checked text;
+
+-- v0.6: 정답 오류 신고, 애매한 문제 표시(나중에 확인)
+create table if not exists reports (
+  id serial primary key,
+  question_id int not null references questions(id) on delete cascade,
+  user_id uuid references users(id) on delete set null,
+  kind text not null,
+  body text not null default '',
+  status text not null default 'open',
+  created_at timestamptz not null default now()
+);
+create index if not exists reports_status on reports(status, id);
+create table if not exists marks (
+  user_id uuid not null references users(id) on delete cascade,
+  question_id int not null references questions(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, question_id)
+);
+create index if not exists attempts_user_created on attempts(user_id, created_at);
 `;

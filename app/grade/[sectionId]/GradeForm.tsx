@@ -10,6 +10,8 @@ import {
   type EssayResult,
   type GradeResult,
 } from "../../actions";
+import { markAction, reportAction } from "../../study-actions";
+import { REPORT_KINDS } from "@/lib/reports";
 
 type Kind = "choice" | "short" | "self" | "essay";
 type Q = { id: number; label: string; kind: Kind };
@@ -27,12 +29,18 @@ export default function GradeForm({
   questions,
   initialRetry,
   aiOn,
+  markedIds,
 }: {
   sectionId: number;
   questions: Q[];
   initialRetry: boolean;
   aiOn: boolean;
+  markedIds: number[];
 }) {
+  const [marked, setMarked] = useState<Set<number>>(() => new Set(markedIds));
+  const [reportOpen, setReportOpen] = useState(false);
+  const [report, setReport] = useState({ qid: 0, kind: "answer", body: "" });
+  const [reportMsg, setReportMsg] = useState("");
   const [active, setActive] = useState<Q[]>(questions); // 지금 풀고 있는 문항들
   const [isRetry, setIsRetry] = useState(initialRetry);
   const [values, setValues] = useState<Record<number, string>>({});
@@ -186,6 +194,26 @@ export default function GradeForm({
     });
   };
 
+  const toggleMark = (questionId: number) => {
+    const on = !marked.has(questionId);
+    setMarked((m) => {
+      const n = new Set(m);
+      if (on) n.add(questionId);
+      else n.delete(questionId);
+      return n;
+    });
+    void markAction(questionId, on);
+  };
+
+  const sendReport = () => {
+    if (!report.qid) return setReportMsg("문항 번호를 골라 주세요.");
+    start(async () => {
+      const r = await reportAction(report.qid, report.kind, report.body);
+      setReportMsg(r.message);
+      if (r.ok) setReport({ qid: 0, kind: "answer", body: "" });
+    });
+  };
+
   const selfMark = (questionId: number, ok: boolean) => {
     if (!result) return;
     start(async () => {
@@ -315,18 +343,63 @@ export default function GradeForm({
             const st = it?.isCorrect === true ? "ok" : it?.isCorrect === false ? "ng" : "pend";
             return (
               <div key={q.id} className={`cell ${st} ${q.kind}`}>
+                <button
+                  type="button"
+                  className={`star ${marked.has(q.id) ? "on" : ""}`}
+                  onClick={() => toggleMark(q.id)}
+                  aria-label={marked.has(q.id) ? `${q.label}번 나중에 확인 해제` : `${q.label}번 나중에 확인`}
+                  title="헷갈린 문제는 ☆ 표시 → 내 학습에서 해설과 함께 다시 확인"
+                >
+                  {marked.has(q.id) ? "★" : "☆"}
+                </button>
                 <span className="num">{q.label}</span>
                 <span className="mark">{st === "ok" ? "○" : st === "ng" ? "✕" : "?"}</span>
                 {q.kind !== "essay" && <span className="mine">{values[q.id] || "–"}</span>}
                 {q.kind === "essay" && <span className="mine">서술형</span>}
                 {answers && st === "ng" && answers[q.id] && <span className="ans">정답 {answers[q.id]}</span>}
-                {st === "ng" && it?.ref && <span className="ref">{it.ref}</span>}
+                {(st === "ng" || marked.has(q.id)) && it?.ref && <span className="ref">{it.ref}</span>}
                 {it && it.solvers >= 3 && it.rate !== null && (
                   <span className="rate">정답률 {Math.round(it.rate * 100)}%</span>
                 )}
               </div>
             );
           })}
+        </div>
+
+        {(() => {
+          const pages = result.items.map((i) => parseInt(i.ref.replace(/\D+/g, ""), 10)).filter((n) => !Number.isNaN(n));
+          if (!pages.length) return null;
+          const lo = Math.min(...pages), hi = Math.max(...pages);
+          return (
+            <p className="muted small">
+              이번 범위의 해설: 해설책 {lo === hi ? `${lo}쪽` : `${lo}~${hi}쪽`}. 헷갈린 문제는 ☆를 눌러 두면 &lsquo;내 학습&rsquo;에서 다시 볼 수 있어요.
+            </p>
+          );
+        })()}
+
+        <div className="secbox">
+          {!reportOpen ? (
+            <button className="btn ghost" onClick={() => { setReportOpen(true); setReportMsg(""); }}>정답이 이상한가요? 오류 신고</button>
+          ) : (
+            <div className="reportbox">
+              <strong>정답 오류 신고</strong>
+              <div className="row">
+                <select value={report.qid} onChange={(e) => setReport({ ...report, qid: Number(e.target.value) })} aria-label="문항">
+                  <option value={0}>문항 번호</option>
+                  {active.map((q) => <option key={q.id} value={q.id}>{q.label}번</option>)}
+                </select>
+                <select value={report.kind} onChange={(e) => setReport({ ...report, kind: e.target.value })} aria-label="신고 종류">
+                  {Object.entries(REPORT_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </div>
+              <textarea rows={2} maxLength={500} value={report.body} onChange={(e) => setReport({ ...report, body: e.target.value })} placeholder="내가 쓴 답, 해설책에 나온 정답 등을 적어 주면 빨리 고칠 수 있어요" />
+              <div className="row">
+                <button className="btn primary" disabled={pending} onClick={sendReport}>신고 보내기</button>
+                <button className="btn ghost" onClick={() => setReportOpen(false)}>닫기</button>
+              </div>
+              {reportMsg && <p className="info">{reportMsg}</p>}
+            </div>
+          )}
         </div>
       </div>
     );

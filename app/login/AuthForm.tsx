@@ -12,7 +12,7 @@ export default function AuthForm({ mode, next }: { mode: "login" | "signup"; nex
       <h1>{signup ? "회원가입" : "로그인"}</h1>
       <p className="muted small">
         {signup
-          ? "아이디와 비밀번호만 받아요. 실명·전화번호는 아이디로 쓰지 마세요. 지금까지 이 기기에서 푼 기록은 새 계정으로 옮겨져요."
+          ? <>아이디와 비밀번호만 받아요. 실명·전화번호는 아이디로 쓰지 마세요. 지금까지 이 기기에서 푼 기록은 새 계정으로 옮겨져요. <Link href="/privacy">개인정보 안내</Link></>
           : "로그인하면 다른 기기에서도 오답 기록이 이어져요. 로그인 없이도 채점은 할 수 있어요."}
       </p>
       <input type="hidden" name="next" value={next} />
