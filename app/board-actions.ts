@@ -29,6 +29,13 @@ async function author(nickname?: string) {
     if (u?.banned || b) return { error: "운영 규칙 위반으로 글쓰기가 제한됐어요." } as const;
   }
   const nick = String(nickname ?? "").replace(/\s+/g, " ").trim().slice(0, 12) || "익명";
+  // 비회원 사칭 방지: 관리자·운영자 흉내, 회원 아이디와 같은 닉네임 금지
+  if (!admin && !me?.username && nick !== "익명") {
+    const bare = nick.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+    if (/관리자|운영자|admin|매니저|운영진/.test(bare)) return { error: "쓸 수 없는 닉네임이에요." } as const;
+    const [dup] = await sql`select 1 from users where lower(username) = ${bare} or lower(username) = lower(${nick})`;
+    if (dup) return { error: "회원 아이디와 같은 닉네임은 쓸 수 없어요." } as const;
+  }
   return { userId, admin, member: !!me?.username, nick: me?.username ? "" : nick, ip } as const;
 }
 
