@@ -6,8 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createHash } from "node:crypto";
 import { sql } from "@/lib/db";
 import { currentUser, ensureUserId, isAdmin } from "@/lib/user";
-import { EVENT_KINDS, isBoard } from "@/lib/board";
-import { gateProgress, gateText } from "@/lib/gate";
+import { BLOCKED_MSG, EVENT_KINDS, hasBlockedWord, isBoard } from "@/lib/board";
 
 type Res = { error: string } | void;
 
@@ -28,18 +27,9 @@ async function author(nickname?: string) {
     const [u] = await sql`select banned from users where id = ${userId}`;
     const [b] = await sql`select 1 from banned_ips where ip_hash = ${ip}`;
     if (u?.banned || b) return { error: "운영 규칙 위반으로 글쓰기가 제한됐어요." } as const;
-    const g = await gateProgress(userId);
-    if (!g.ok) return { error: `${gateText} (오늘 ${g.done}/2번 완료)` } as const;
   }
   const nick = String(nickname ?? "").replace(/\s+/g, " ").trim().slice(0, 12) || "익명";
   return { userId, admin, member: !!me?.username, nick: me?.username ? "" : nick, ip } as const;
-}
-
-async function tooMany(userId: string, ip: string, table: "posts" | "comments", perHour: number) {
-  const [{ n }] = table === "posts"
-    ? await sql`select count(*)::int as n from posts where (user_id = ${userId} or ip_hash = ${ip}) and created_at > now() - interval '1 hour'`
-    : await sql`select count(*)::int as n from comments where (user_id = ${userId} or ip_hash = ${ip}) and created_at > now() - interval '1 hour'`;
-  return n >= perHour;
 }
 
 export async function writePostAction(_prev: Res, form: FormData): Promise<Res> {
@@ -51,7 +41,7 @@ export async function writePostAction(_prev: Res, form: FormData): Promise<Res> 
   const notice = a.admin && form.get("notice") === "on";
   if (!isBoard(board) && !notice) return { error: "말머리를 골라 주세요." };
   if (!title || !body) return { error: "제목과 내용을 입력해 주세요." };
-  if (!a.admin && (await tooMany(a.userId, a.ip, "posts", 8))) return { error: "잠시 후에 다시 써 주세요. (1시간에 8개까지)" };
+  if (hasBlockedWord(title, body, a.nick)) return { error: BLOCKED_MSG };
   const files = form.getAll("image").filter((f): f is File => f instanceof File && f.size > 0);
   if (files.length > 4) return { error: "사진은 4장까지 올릴 수 있어요." };
   const images: { mime: string; data: Buffer }[] = [];
@@ -79,7 +69,7 @@ export async function commentAction(postId: number, body: string, nickname?: str
   if ("error" in a) return { error: a.error };
   const text = String(body ?? "").trim().slice(0, 1000);
   if (!text) return { error: "댓글을 입력해 주세요." };
-  if (!a.admin && (await tooMany(a.userId, a.ip, "comments", 40))) return { error: "잠시 후에 다시 써 주세요." };
+  if (hasBlockedWord(text, a.nick)) return { error: BLOCKED_MSG };
   const [p] = await sql`select 1 from posts where id = ${postId} and not deleted`;
   if (!p) return { error: "삭제된 글이에요." };
   // 답글은 한 단계만: 답글에 답글을 달면 원 댓글 아래로

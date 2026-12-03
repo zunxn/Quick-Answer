@@ -1,13 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { banAuthorAction, commentAction, deleteCommentAction, deletePostAction, likeAction, reportPostAction } from "../../board-actions";
 
 type C = { id: number; parent: number | null; body: string; deleted: boolean; who: string; when: string; mine: boolean };
 
-export default function PostActions(props: { postId: number; likes: number; liked: boolean; canDelete: boolean; admin: boolean; meId: string | null; member: boolean; canWrite: boolean; gateDone: number; comments: C[] }) {
+export default function PostActions(props: { postId: number; likes: number; liked: boolean; canDelete: boolean; admin: boolean; meId: string | null; member: boolean; comments: C[] }) {
   const router = useRouter();
   const [likes, setLikes] = useState(props.likes);
   const [liked, setLiked] = useState(props.liked);
@@ -30,7 +29,7 @@ export default function PostActions(props: { postId: number; likes: number; like
         <span className="muted small">{c.parent && "↳ "}<b>{c.who}</b> · {c.when}</span>
         <p>{c.body}</p>
         <span className="row">
-          {props.canWrite && <button className="linkbtn" onClick={() => { setReplyTo(c.parent ?? c.id); setReply(""); }}>답글</button>}
+          <button className="linkbtn" onClick={() => { setReplyTo(c.parent ?? c.id); setReply(""); }}>답글</button>
           {(c.mine || props.admin) && <button className="linkbtn" onClick={() => confirm("댓글을 삭제할까요?") && run(async () => { await deleteCommentAction(c.id); })}>삭제</button>}
           {props.admin && !c.mine && <button className="linkbtn" onClick={() => confirm("이 댓글 작성자의 글쓰기를 막을까요?") && start(async () => setMsg((await banAuthorAction({ commentId: c.id })).message))}>작성자 차단</button>}
           {!c.mine && <button className="linkbtn" onClick={() => {
@@ -97,7 +96,6 @@ export default function PostActions(props: { postId: number; likes: number; like
           );
         })}
       </ul>
-      {props.canWrite ? (
       <div className="form">
         {!props.member && !props.admin && (
           <input value={nick} onChange={(e) => setNick(e.target.value)} placeholder="닉네임 (비우면 익명)" maxLength={12} className="nick" aria-label="닉네임" />
@@ -108,12 +106,6 @@ export default function PostActions(props: { postId: number; likes: number; like
           if (r.error) setMsg(r.error); else setText("");
         })}>댓글 등록</button>
       </div>
-      ) : (
-        <p className="empty small">
-          댓글은 오늘 채점을 2번 하면 쓸 수 있어요 (10문항 이상, 정답률 60% 이상). <b>오늘 {props.gateDone}/2번 완료</b>
-          <br /><Link href="/">채점하러 가기 →</Link>
-        </p>
-      )}
     </>
   );
 }

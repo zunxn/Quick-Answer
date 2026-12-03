@@ -32,3 +32,11 @@ export function whoName(r: { by_admin: boolean; author?: string | null; nickname
   if (r.author) return r.author;
   return `${r.nickname || "익명"}${r.ip_hash ? `(${r.ip_hash.slice(0, 4)})` : ""}`;
 }
+
+// 금지어: 띄어쓰기·기호를 끼워 넣어도 걸러지도록 글자만 남겨서 비교
+export const BLOCKED_WORDS = ["개추"];
+export const BLOCKED_MSG = "쓸 수 없는 단어(개추)가 들어 있어요.";
+export function hasBlockedWord(...texts: string[]): boolean {
+  const t = texts.join(" ").normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
+  return BLOCKED_WORDS.some((w) => t.includes(w));
+}

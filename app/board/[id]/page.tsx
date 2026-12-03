@@ -5,7 +5,6 @@ import { getUserId, isAdmin } from "@/lib/user";
 import { currentUser } from "@/lib/user";
 import { BOARDS, ago, whoName } from "@/lib/board";
 import PostActions from "./PostActions";
-import { GATE, gateProgress } from "@/lib/gate";
 
 export const metadata = { title: "갤러리 — 빠른답지", robots: "noindex" };
 
@@ -23,7 +22,6 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const comments = await sql<{ id: number; body: string; created_at: Date; by_admin: boolean; deleted: boolean; user_id: string | null; author: string | null; nickname: string; ip_hash: string; parent_id: number | null }[]>`
     select c.id, c.body, c.created_at, c.by_admin, c.deleted, c.user_id, u.username as author, c.nickname, c.ip_hash, c.parent_id
     from comments c left join users u on u.id = c.user_id where c.post_id = ${id} order by c.id`;
-  const gate = admin ? { ok: true, done: GATE.times } : await gateProgress(uid);
   const imgs = await sql<{ id: number }[]>`select id from post_images where post_id = ${id} order by id`;
   const liked = uid ? (await sql`select 1 from post_likes where post_id = ${id} and user_id = ${uid}`).length > 0 : false;
 
@@ -54,8 +52,6 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         admin={admin}
         meId={me?.id ?? null}
         member={!!me?.username}
-        canWrite={gate.ok}
-        gateDone={gate.done}
         comments={comments.map((c) => ({
           id: c.id, parent: c.parent_id, body: c.deleted ? "" : c.body, deleted: c.deleted,
           who: whoName(c), when: ago(c.created_at),

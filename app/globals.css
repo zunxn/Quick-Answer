@@ -270,5 +270,3 @@ input.nick { max-width: 180px; }
 .replies { list-style: none; margin: 6px 0 0 14px; padding: 0 0 0 10px; border-left: 2px solid var(--line); }
 .replies li { border-bottom: 0; padding: 6px 0; }
 .replybox { margin: 8px 0 4px 14px; }
-.banner.gate { border-color: var(--line); }
-.gatecount { color: var(--brand); }
