@@ -1,11 +1,10 @@
 import { sql } from "@/lib/db";
-import { currentUser, isAdmin } from "@/lib/user";
+import { isAdmin } from "@/lib/user";
 
-// 갤러리 첨부 사진: 회원만, 삭제된 글의 사진은 안 보임
+// 갤러리 첨부 사진: 누구나 (검색 노출 금지), 삭제된 글의 사진은 안 보임
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const id = Number((await ctx.params).id);
   const admin = await isAdmin();
-  if (!(await currentUser())?.username && !admin) return new Response("login required", { status: 401 });
   if (!Number.isInteger(id)) return new Response("not found", { status: 404 });
   const [row] = await sql<{ mime: string; data: Buffer }[]>`
     select i.mime, i.data from post_images i join posts p on p.id = i.post_id

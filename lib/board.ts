@@ -25,3 +25,10 @@ export const ago = (d: Date) => {
   if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
   return d.toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
 };
+
+// 표시 이름: 관리자 / 회원 아이디 / 비회원 닉네임(식별 꼬리표)
+export function whoName(r: { by_admin: boolean; author?: string | null; nickname?: string | null; ip_hash?: string | null }) {
+  if (r.by_admin) return "관리자";
+  if (r.author) return r.author;
+  return `${r.nickname || "익명"}${r.ip_hash ? `(${r.ip_hash.slice(0, 4)})` : ""}`;
+}

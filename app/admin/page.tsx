@@ -8,7 +8,7 @@ import { FeedbackReport, ImportFiles, ResetPassword } from "./AdminTools";
 import Reports, { type ReportRow } from "./Reports";
 import { REPORT_KINDS } from "@/lib/reports";
 import { EVENT_KINDS } from "@/lib/board";
-import { addEventAction, banUserAction, deleteEventAction, resolvePostReportAction } from "../board-actions";
+import { addEventAction, banUserAction, deleteEventAction, resolvePostReportAction, unbanAllIpsAction } from "../board-actions";
 
 export const metadata = { robots: "noindex" };
 
@@ -85,6 +85,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const events = await sql<{ id: number; title: string; kind: string; d: string; note: string }[]>`
     select id, title, kind, to_char(on_date, 'YYYY-MM-DD') as d, note from events
     where on_date >= (now() at time zone 'Asia/Seoul')::date - 7 order by on_date limit 50`;
+  const [{ n: bannedIps }] = await sql`select count(*)::int as n from banned_ips`;
   const postReports = await sql`
     select r.id, r.reason, r.created_at, r.post_id, r.comment_id,
            coalesce(p.title, (select title from posts where id = c.post_id)) as title,
@@ -172,6 +173,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           ))}
         </ul>
       )}
+      <form action={unbanAllIpsAction} className="row">
+        <span className="muted small">차단된 비회원 접속 {bannedIps}곳</span>
+        {bannedIps > 0 && <button className="btn ghost">비회원 차단 모두 풀기</button>}
+      </form>
       <form action={banUserAction} className="row">
         <input name="username" placeholder="아이디" aria-label="이용 제한할 아이디" />
         <select name="on" aria-label="제한 여부"><option value="1">글쓰기 제한</option><option value="0">제한 해제</option></select>

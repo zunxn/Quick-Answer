@@ -1,36 +1,23 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
-import { currentUser, isAdmin } from "@/lib/user";
-import { BEST_LIKES, BOARDS, ago, isBoard } from "@/lib/board";
+import { BEST_LIKES, BOARDS, ago, isBoard, whoName } from "@/lib/board";
 import Schedule from "../ui/Schedule";
 
 export const metadata = { title: "갤러리 — 빠른답지", robots: "noindex" };
 
-type Row = { id: number; board: string; title: string; photos: number; likes: number; comment_count: number; views: number; created_at: Date; by_admin: boolean; is_notice: boolean; author: string | null };
+type Row = { id: number; board: string; title: string; photos: number; likes: number; comment_count: number; views: number; created_at: Date; by_admin: boolean; is_notice: boolean; author: string | null; nickname: string; ip_hash: string };
 
 export default async function BoardPage({ searchParams }: { searchParams: Promise<{ b?: string; page?: string }> }) {
   const sp = await searchParams;
-  const me = await currentUser();
-  const admin = await isAdmin();
   const tab = sp.b === "best" ? "best" : isBoard(sp.b) ? sp.b : "all";
   const page = Math.max(1, Math.min(200, parseInt(sp.page ?? "1", 10) || 1));
 
-  if (!me?.username && !admin)
-    return (
-      <div className="form narrow">
-        <h1>갤러리</h1>
-        <p className="muted">우리 학년 학생들만 쓰는 공간이라 로그인한 회원만 볼 수 있어요.</p>
-        <Link className="btn primary" href="/login?next=/board">로그인</Link>
-        <Link className="btn" href="/login?mode=signup&next=/board">회원가입</Link>
-      </div>
-    );
-
   const notices = await sql<Row[]>`
-    select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author
+    select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author, p.nickname, p.ip_hash
     from posts p left join users u on u.id = p.user_id
     where p.is_notice and not p.deleted order by p.id desc limit 5`;
   const rows = await sql<Row[]>`
-    select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author
+    select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author, p.nickname, p.ip_hash
     from posts p left join users u on u.id = p.user_id
     where not p.deleted and not p.is_notice
       and (${tab}::text = 'all' or (${tab}::text = 'best' and p.likes >= ${BEST_LIKES}) or p.board = ${tab})
@@ -46,7 +33,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
           {p.comment_count > 0 && <b className="ccount"> [{p.comment_count}]</b>}
         </span>
         <span className="pmeta muted small">
-          {p.by_admin ? "관리자" : p.author ?? "탈퇴한 회원"} · {ago(p.created_at)} · 조회 {p.views}{p.likes > 0 && ` · 추천 ${p.likes}`}
+          {whoName(p)} · {ago(p.created_at)} · 조회 {p.views}{p.likes > 0 && ` · 추천 ${p.likes}`}
         </span>
       </Link>
     </li>
@@ -80,6 +67,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
           <li>이름·전화번호·주소 등 개인정보를 올리지 마세요.</li>
           <li>시험 문제 유출, 답안 공유 등 부정행위 관련 글은 금지예요.</li>
           <li>불편한 글은 &lsquo;신고&rsquo;를 눌러 주세요. 관리자가 확인해요.</li>
+          <li>로그인 없이도 쓸 수 있어요. 비회원 글은 쓴 브라우저에서만 지울 수 있어요.</li>
         </ul>
       </details>
     </>

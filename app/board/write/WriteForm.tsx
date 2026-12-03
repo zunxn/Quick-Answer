@@ -16,7 +16,7 @@ async function shrink(file: File): Promise<{ blob: Blob; url: string }> {
   return { blob, url: URL.createObjectURL(blob) };
 }
 
-export default function WriteForm({ admin, board }: { admin: boolean; board: string }) {
+export default function WriteForm({ admin, member, board }: { admin: boolean; member: boolean; board: string }) {
   const [state, action, pending] = useActionState(writePostAction, undefined);
   const [photos, setPhotos] = useState<{ blob: Blob; url: string }[]>([]);
   const [err, setErr] = useState("");
@@ -37,6 +37,7 @@ export default function WriteForm({ admin, board }: { admin: boolean; board: str
           <option value="" disabled>말머리</option>
           {Object.entries(BOARDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
+        {!member && !admin && <input name="nickname" placeholder="닉네임 (비우면 익명)" maxLength={12} className="nick" aria-label="닉네임" />}
         {admin && (
           <label className="check"><input type="checkbox" name="notice" /> 전체 공지로 올리기</label>
         )}
@@ -75,7 +76,10 @@ export default function WriteForm({ admin, board }: { admin: boolean; board: str
           ))}
         </div>
       )}
-      <p className="muted small">얼굴·이름표·시험지 등 다른 사람의 정보가 보이는 사진은 올리지 마세요.</p>
+      <p className="muted small">
+        얼굴·이름표·시험지 등 다른 사람의 정보가 보이는 사진은 올리지 마세요.
+        {!member && " 비회원 글은 이 브라우저에서만 지울 수 있어요. 이름 옆 괄호 안 글자는 같은 사람인지 구분하는 꼬리표예요."}
+      </p>
       {(err || state?.error) && <p className="error">{err || state?.error}</p>}
       <button className="btn primary big" disabled={pending}>{pending ? "올리는 중…" : "올리기"}</button>
     </form>

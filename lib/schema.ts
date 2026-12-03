@@ -207,4 +207,16 @@ create table if not exists sol_views (
   created_at timestamptz not null default now()
 );
 create index if not exists sol_views_created on sol_views(created_at);
+
+-- v0.9: 비회원 갤러리 (닉네임 + 해시된 접속 주소로 도배·차단 관리)
+alter table posts add column if not exists nickname text not null default '';
+alter table posts add column if not exists ip_hash text not null default '';
+alter table comments add column if not exists nickname text not null default '';
+alter table comments add column if not exists ip_hash text not null default '';
+create table if not exists banned_ips (
+  ip_hash text primary key,
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_ip on posts(ip_hash, created_at);
+create index if not exists comments_ip on comments(ip_hash, created_at);
 `;
