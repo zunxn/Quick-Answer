@@ -219,4 +219,7 @@ create table if not exists banned_ips (
 );
 create index if not exists posts_ip on posts(ip_hash, created_at);
 create index if not exists comments_ip on comments(ip_hash, created_at);
+
+-- v0.10: 답글 (댓글에 한 단계)
+alter table comments add column if not exists parent_id int references comments(id) on delete cascade;
 `;

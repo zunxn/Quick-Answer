@@ -71,7 +71,7 @@ export async function writePostAction(_prev: Res, form: FormData): Promise<Res> 
   redirect(`/board/${p.id}`);
 }
 
-export async function commentAction(postId: number, body: string, nickname?: string): Promise<{ error?: string }> {
+export async function commentAction(postId: number, body: string, nickname?: string, parentId?: number): Promise<{ error?: string }> {
   const a = await author(nickname);
   if ("error" in a) return { error: a.error };
   const text = String(body ?? "").trim().slice(0, 1000);
@@ -79,9 +79,16 @@ export async function commentAction(postId: number, body: string, nickname?: str
   if (!a.admin && (await tooMany(a.userId, a.ip, "comments", 40))) return { error: "잠시 후에 다시 써 주세요." };
   const [p] = await sql`select 1 from posts where id = ${postId} and not deleted`;
   if (!p) return { error: "삭제된 글이에요." };
+  // 답글은 한 단계만: 답글에 답글을 달면 원 댓글 아래로
+  let parent: number | null = null;
+  if (Number.isInteger(parentId)) {
+    const [c] = await sql`select id, parent_id from comments where id = ${parentId!} and post_id = ${postId}`;
+    if (!c) return { error: "원 댓글을 찾을 수 없어요." };
+    parent = c.parent_id ?? c.id;
+  }
   await sql.begin(async (tx) => {
-    await tx`insert into comments (post_id, user_id, by_admin, body, nickname, ip_hash)
-             values (${postId}, ${a.userId}, ${a.admin && !a.member}, ${text}, ${a.nick}, ${a.ip})`;
+    await tx`insert into comments (post_id, user_id, by_admin, body, nickname, ip_hash, parent_id)
+             values (${postId}, ${a.userId}, ${a.admin && !a.member}, ${text}, ${a.nick}, ${a.ip}, ${parent})`;
     await tx`update posts set comment_count = comment_count + 1 where id = ${postId}`;
   });
   revalidatePath(`/board/${postId}`);
