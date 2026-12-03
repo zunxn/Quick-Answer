@@ -51,3 +51,23 @@ export async function reportAction(questionId: number, kind: string, body: strin
   await sql`insert into reports (question_id, user_id, kind, body) values (${questionId}, ${userId}, ${kind}, ${String(body ?? "").trim().slice(0, 500)})`;
   return { ok: true, message: "신고가 접수됐어요. 확인 후 고칠게요. 고마워요!" };
 }
+
+// 복습 완료: 지금 복습 목록에 있는 문제를 목록에서 뺀다 (sectionId 없으면 전부)
+export async function clearReviewAction(sectionId?: number): Promise<{ cleared: number }> {
+  const userId = await getUserId();
+  if (!userId) return { cleared: 0 };
+  const sec = Number.isInteger(sectionId) ? sectionId! : null;
+  const rows = await sql`
+    insert into review_clears (user_id, question_id, cleared_at)
+    select ${userId}, t.question_id, now() from (
+      select distinct on (i.question_id) i.question_id, i.is_correct, a.created_at
+      from attempt_items i join attempts a on a.id = i.attempt_id
+      where a.user_id = ${userId} and i.is_correct is not null
+      order by i.question_id, a.id desc
+    ) t join questions q on q.id = t.question_id
+    where not t.is_correct and t.created_at < now() - interval '1 day' and (${sec}::int is null or q.section_id = ${sec}::int)
+    on conflict (user_id, question_id) do update set cleared_at = now()
+    returning question_id`;
+  revalidatePath("/", "layout");
+  return { cleared: rows.length };
+}

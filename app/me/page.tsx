@@ -3,6 +3,7 @@ import { sql } from "@/lib/db";
 import { currentUser } from "@/lib/user";
 import { latestResults, reviewStage, streak, type Latest } from "@/lib/study";
 import MarkedList from "./MarkedList";
+import ClearReviewButton from "../ui/ClearReviewButton";
 
 export const metadata = { title: "내 학습 — 빠른답지" };
 
@@ -22,7 +23,7 @@ export default async function MePage() {
     : [];
 
   const correct = latest.filter((l) => l.is_correct).length;
-  const wrong = latest.filter((l) => !l.is_correct);
+  const wrong = latest.filter((l) => !l.is_correct && !l.cleared);
   const now = new Date();
   const due = wrong.filter((w) => reviewStage(w.at, now).due);
   const fresh = wrong.filter((w) => !reviewStage(w.at, now).due);
@@ -62,7 +63,10 @@ export default async function MePage() {
         <div><b>{due.length}</b>오늘 복습</div>
       </div>
 
-      <h2>오늘 복습할 문제</h2>
+      <div className="row between">
+        <h2>오늘 복습할 문제</h2>
+        {bySection(due).length > 1 && <ClearReviewButton label="모두 복습 완료" />}
+      </div>
       <p className="muted small">틀리고 하루 이상 지난 문제예요. 1일·3일·7일 뒤에 다시 풀면 오래 기억에 남아요. 다시 맞히면 목록에서 빠져요.</p>
       {due.length === 0 ? (
         <p className="empty">{fresh.length ? `최근에 틀린 ${fresh.length}문제는 내일부터 복습 목록에 올라와요.` : "복습할 문제가 없어요. 🎉"}</p>
@@ -78,7 +82,10 @@ export default async function MePage() {
                   {Math.max(...g.items.map((i) => reviewStage(i.at, now).days))}일 전에 틀림
                 </span>
               </div>
-              <Link className="btn primary" href={`/grade/${sid}?retry=1`}>복습하기</Link>
+              <span className="row">
+                <Link className="btn primary" href={`/grade/${sid}?retry=1`}>복습하기</Link>
+                <ClearReviewButton sectionId={Number(sid)} />
+              </span>
             </li>
           ))}
         </ul>

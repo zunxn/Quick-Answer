@@ -12,12 +12,14 @@ export type Latest = {
   book_id: number;
   title: string;
   ref: string;
+  cleared: boolean; // 이 판정 이후 '복습 완료'를 눌렀는지
 };
 
 export async function latestResults(userId: string): Promise<Latest[]> {
   return sql<Latest[]>`
     select t.question_id, t.is_correct, t.at, q.label, s.id as section_id, s.name as section, s.grp,
-           b.id as book_id, b.title, q.ref
+           b.id as book_id, b.title, q.ref,
+           exists(select 1 from review_clears rc where rc.user_id = ${userId} and rc.question_id = t.question_id and rc.cleared_at >= t.at) as cleared
     from (
       select distinct on (i.question_id) i.question_id, i.is_correct, a.created_at as at
       from attempt_items i join attempts a on a.id = i.attempt_id
@@ -42,11 +44,12 @@ export function reviewStage(at: Date, now = new Date()): { days: number; due: bo
 export async function dueCount(userId: string): Promise<number> {
   const [{ n }] = await sql`
     select count(*)::int as n from (
-      select distinct on (i.question_id) i.is_correct, a.created_at
+      select distinct on (i.question_id) i.question_id, i.is_correct, a.created_at
       from attempt_items i join attempts a on a.id = i.attempt_id
       where a.user_id = ${userId} and i.is_correct is not null
       order by i.question_id, a.id desc
-    ) t where not t.is_correct and t.created_at < now() - interval '1 day'`;
+    ) t where not t.is_correct and t.created_at < now() - interval '1 day'
+      and not exists(select 1 from review_clears rc where rc.user_id = ${userId} and rc.question_id = t.question_id and rc.cleared_at >= t.created_at)`;
   return n;
 }
 

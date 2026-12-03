@@ -222,4 +222,12 @@ create index if not exists comments_ip on comments(ip_hash, created_at);
 
 -- v0.10: 답글 (댓글에 한 단계)
 alter table comments add column if not exists parent_id int references comments(id) on delete cascade;
+
+-- v0.11: 복습 완료 표시 (표시 이후에 다시 틀리면 다시 복습 목록에)
+create table if not exists review_clears (
+  user_id uuid not null,
+  question_id int not null,
+  cleared_at timestamptz not null default now(),
+  primary key (user_id, question_id)
+);
 `;

@@ -9,6 +9,7 @@ import { listBooks } from "@/lib/books";
 import { CATEGORIES } from "@/lib/categories";
 import BookList from "./ui/BookList";
 import Schedule from "./ui/Schedule";
+import ClearReviewButton from "./ui/ClearReviewButton";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await connection();
@@ -51,7 +52,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
       {due > 0 && (
         <div className="banner">
           <span>📌 오늘 복습할 문제가 <b>{due}개</b> 있어요. 틀린 지 하루가 지난 문제예요.</span>
-          <Link className="btn primary" href="/me">복습하러 가기</Link>
+          <span className="row">
+            <Link className="btn primary" href="/me">복습하러 가기</Link>
+            <ClearReviewButton />
+          </span>
         </div>
       )}
 
