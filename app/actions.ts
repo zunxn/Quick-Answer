@@ -61,7 +61,7 @@ export async function gradeAction(
     const response = String(r.response ?? "").slice(0, MAX_RESPONSE[q.kind]);
     let verdict: boolean | null;
     if (q.kind === "self") verdict = null;
-    else if (q.kind === "essay") verdict = response.trim() ? null : false; // 빈 서술형은 바로 오답
+    else if (q.kind === "essay") verdict = null; // 서술형은 입력 없이 해설 보고 스스로 체크
     else verdict = isCorrect(response, q.answer);
     graded.push({ question_id: r.questionId, response, is_correct: verdict });
   }

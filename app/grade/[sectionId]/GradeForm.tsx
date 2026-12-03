@@ -4,10 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import {
   checklistAction,
   gradeAction,
-  gradeEssayAction,
   revealAction,
   selfMarkAction,
-  type EssayResult,
   type GradeResult,
 } from "../../actions";
 import { markAction, reportAction } from "../../study-actions";
@@ -23,13 +21,11 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "
 // 단답형·서술형 입력용 기호 버튼
 const KEYS = ["○", "×", "√", "π", "²", "³", "^", "/", "≤", "≥", "<", ">", "∞", "±", "·", "→", "ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "㉠", "㉡", "㉢", "(가)", "(나)", "(다)", ","];
 
-const VERDICT_TEXT = { correct: "맞음", partial: "부분 정답", wrong: "틀림" } as const;
-
 export default function GradeForm({
   sectionId,
   questions,
   initialRetry,
-  aiOn,
+  aiOn: _aiOn, // 서술형 AI 채점은 입력을 받지 않으므로 이 화면에서는 쓰지 않음
   markedIds,
   member,
 }: {
@@ -50,7 +46,6 @@ export default function GradeForm({
   const [values, setValues] = useState<Record<number, string>>({});
   const [result, setResult] = useState<GradeResult | null>(null);
   const [answers, setAnswers] = useState<Record<number, string> | null>(null);
-  const [essay, setEssay] = useState<Record<number, EssayResult | "pending">>({});
   const [checks, setChecks] = useState<Record<number, number[]>>({});
   const [checkDone, setCheckDone] = useState<Record<number, boolean>>({});
   const [seconds, setSeconds] = useState(0);
@@ -58,6 +53,8 @@ export default function GradeForm({
   const [focused, setFocused] = useState<number | null>(null);
   const [pending, start] = useTransition();
   const inputs = useRef<(Field | null)[]>([]);
+  // 서술형은 입력 없이 채점 후 해설만 보고 스스로 체크 → 입력 칸은 서술형 제외
+  const typed = active.filter((q) => q.kind !== "essay");
 
   useEffect(() => {
     if (result) return;
@@ -87,9 +84,9 @@ export default function GradeForm({
 
   const onKeyDown = (i: number, q: Q, e: React.KeyboardEvent<Field>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === "Enter" && q.kind !== "essay") {
+    if (e.key === "Enter") {
       e.preventDefault();
-      if (i + 1 < active.length) focus(i + 1);
+      if (i + 1 < typed.length) focus(i + 1);
     } else if (e.key === "Backspace" && !(values[q.id] ?? "")) {
       e.preventDefault();
       focus(i - 1);
@@ -99,7 +96,7 @@ export default function GradeForm({
   // 기호 버튼: 커서 위치에 끼워 넣는다
   const insert = (sym: string) => {
     if (focused === null) return;
-    const q = active[focused];
+    const q = typed[focused];
     const el = inputs.current[focused];
     if (!q || !el || q.kind === "choice") return;
     const cur = values[q.id] ?? "";
@@ -113,19 +110,6 @@ export default function GradeForm({
       el.focus();
       el.setSelectionRange(s + sym.length, s + sym.length);
     });
-  };
-
-  const askAi = async (questionId: number) => {
-    if (!result) return;
-    setEssay((m) => ({ ...m, [questionId]: "pending" }));
-    let r: EssayResult;
-    try {
-      r = await gradeEssayAction(result.attemptId, questionId);
-    } catch {
-      r = { status: "error", message: "AI 채점에 실패했습니다. 채점 포인트로 직접 확인해 주세요." };
-    }
-    setEssay((m) => ({ ...m, [questionId]: r }));
-    if (r.status === "graded") updateVerdict(questionId, r.verdict === "correct");
   };
 
   const toggleCheck = (questionId: number, idx: number) => {
@@ -157,7 +141,7 @@ export default function GradeForm({
     });
 
   const submit = () => {
-    const blank = active.filter((q) => q.kind !== "self" && !(values[q.id] ?? "").trim()).length;
+    const blank = typed.filter((q) => q.kind !== "self" && !(values[q.id] ?? "").trim()).length;
     if (blank > 0 && !confirm(`입력하지 않은 문항이 ${blank}개 있습니다. 틀린 것으로 채점할까요?`)) return;
     setError("");
     start(async () => {
@@ -184,7 +168,6 @@ export default function GradeForm({
     setIsRetry(true);
     setValues({});
     setAnswers(null);
-    setEssay({});
     setChecks({});
     setCheckDone({});
     setResult(null);
@@ -251,64 +234,6 @@ export default function GradeForm({
           </div>
           <span className="muted">풀이 시간 {fmt(seconds)}</span>
         </div>
-
-        {essayQs.length > 0 && (
-          <div className="selfbox">
-            <strong>서술형 채점</strong>
-            <p className="muted small">
-              해설을 요약한 채점 포인트예요. 내 답에 들어 있는 것만 체크하고 &lsquo;확인&rsquo;을 누르면, 전부 맞을 때 정답 처리돼요.
-            </p>
-            {essayQs.map((q) => {
-              const it = itemOf.get(q.id)!;
-              const e = essay[q.id];
-              const pts = it.points ?? [];
-              const mine = new Set(checks[q.id] ?? []);
-              return (
-                <div key={q.id} className="essayrow">
-                  <div className="row between">
-                    <span className="num">{q.label}</span>
-                    {pts.length === 0 && <MarkButtons q={q} />}
-                  </div>
-                  <div className="mine-essay">{values[q.id]?.trim() || <span className="muted">(답안 없음)</span>}</div>
-                  {pts.length > 0 && (
-                    <div className="checklist">
-                      {pts.map((pt, k) => (
-                        <label key={k} className={`check ${mine.has(k) ? "on" : ""}`}>
-                          <input type="checkbox" checked={mine.has(k)} onChange={() => toggleCheck(q.id, k)} />
-                          <span>{pt}</span>
-                        </label>
-                      ))}
-                      <div className="row">
-                        <button className="btn primary" disabled={pending} onClick={() => saveChecks(q.id)}>확인</button>
-                        {checkDone[q.id] && (
-                          <span className={it.isCorrect ? "info" : "error"}>
-                            {mine.size}/{pts.length} → {it.isCorrect ? "정답" : "아직 부족해요"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {aiOn && values[q.id]?.trim() && !e && (
-                    <button className="btn ghost" onClick={() => void askAi(q.id)}>AI에게 상세 해설과 대조해 채점받기</button>
-                  )}
-                  {e === "pending" && <p className="muted small">AI가 채점하는 중…</p>}
-                  {e && e !== "pending" && e.status === "graded" && (
-                    <div className={`aibox ${e.verdict}`}>
-                      <b>AI 판정: {VERDICT_TEXT[e.verdict]}</b> <span className="muted small">{e.score}점</span>
-                      <p>{e.feedback}</p>
-                    </div>
-                  )}
-                  {e && e !== "pending" && e.status !== "graded" && <p className="muted small">{e.message}</p>}
-                  {it.sol ? (
-                    <button className="btn" onClick={() => setSolOpen(q)}>해설 보기</button>
-                  ) : (
-                    it.ref && <span className="muted small">자세한 풀이: {it.ref}</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
 
         {selfQs.length > 0 && (
           <div className="selfbox">
@@ -391,6 +316,51 @@ export default function GradeForm({
           );
         })()}
 
+        {essayQs.length > 0 && (
+          <div className="selfbox">
+            <strong>서술형 스스로 채점</strong>
+            <p className="muted small">
+              공책에 쓴 답을 해설과 비교해 보세요. 채점 포인트가 있으면 내 답에 들어 있는 것만 체크하고 &lsquo;확인&rsquo;을 누르면 전부 맞을 때 정답 처리되고, 없으면 ○/✕로 직접 표시하면 돼요.
+            </p>
+            {essayQs.map((q) => {
+              const it = itemOf.get(q.id)!;
+              const pts = it.points ?? [];
+              const mine = new Set(checks[q.id] ?? []);
+              return (
+                <div key={q.id} className="essayrow">
+                  <div className="row between">
+                    <span className="num">{q.label}</span>
+                    {pts.length === 0 && <MarkButtons q={q} />}
+                  </div>
+                  {pts.length > 0 && (
+                    <div className="checklist">
+                      {pts.map((pt, k) => (
+                        <label key={k} className={`check ${mine.has(k) ? "on" : ""}`}>
+                          <input type="checkbox" checked={mine.has(k)} onChange={() => toggleCheck(q.id, k)} />
+                          <span>{pt}</span>
+                        </label>
+                      ))}
+                      <div className="row">
+                        <button className="btn primary" disabled={pending} onClick={() => saveChecks(q.id)}>확인</button>
+                        {checkDone[q.id] && (
+                          <span className={it.isCorrect ? "info" : "error"}>
+                            {mine.size}/{pts.length} → {it.isCorrect ? "정답" : "아직 부족해요"}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {it.sol ? (
+                    <button className="btn" onClick={() => setSolOpen(q)}>해설 보기</button>
+                  ) : (
+                    it.ref && <span className="muted small">자세한 풀이: {it.ref}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {solOpen && <SolutionModal qid={solOpen.id} label={solOpen.label} member={member} onClose={() => setSolOpen(null)} />}
 
         <div className="secbox">
@@ -421,9 +391,10 @@ export default function GradeForm({
     );
   }
 
-  const gradable = active.filter((q) => q.kind !== "self");
+  const gradable = typed.filter((q) => q.kind !== "self");
+  const essayCount = active.length - typed.length;
   const filled = gradable.filter((q) => (values[q.id] ?? "").trim()).length;
-  const showKeys = focused !== null && active[focused] && active[focused].kind !== "choice";
+  const showKeys = focused !== null && typed[focused] && typed[focused].kind !== "choice";
   return (
     <div>
       <div className="bar">
@@ -442,30 +413,21 @@ export default function GradeForm({
         )}
       </div>
       <p className="muted hint">
-        객관식은 숫자만 누르면 다음 칸으로 넘어갑니다. 단답형은 입력 후 Enter. 단답형·서술형 칸을 누르면 위에 기호 버튼이 나옵니다.
+        객관식은 숫자만 누르면 다음 칸으로 넘어갑니다. 단답형은 입력 후 Enter. 단답형 칸을 누르면 위에 기호 버튼이 나옵니다.
       </p>
+      {essayCount > 0 && (
+        <p className="muted hint">
+          서술형 {essayCount}문항({active.filter((q) => q.kind === "essay").map((q) => q.label).join(", ")}번)은 입력하지 않아요. 채점 후 맨 아래에서 해설을 보고 스스로 체크하세요.
+        </p>
+      )}
       <div className="grid">
-        {active.map((q, i) => (
+        {typed.map((q, i) => (
           <label key={q.id} className={`cell ${q.kind}`}>
             <span className="num">
               {q.label}
               {q.kind === "self" && <em> 직접 확인</em>}
-              {q.kind === "essay" && <em> 서술형</em>}
             </span>
-            {q.kind === "essay" ? (
-              <textarea
-                ref={(el) => { inputs.current[i] = el; }}
-                value={values[q.id] ?? ""}
-                onChange={(e) => onChange(i, q, e.target.value)}
-                onKeyDown={(e) => onKeyDown(i, q, e)}
-                onFocus={() => setFocused(i)}
-                rows={4}
-                maxLength={2000}
-                placeholder="풀이 과정과 답을 적어 주세요"
-                aria-label={`${q.label}번 서술형`}
-              />
-            ) : (
-              <input
+            {<input
                 ref={(el) => { inputs.current[i] = el; }}
                 value={values[q.id] ?? ""}
                 onChange={(e) => onChange(i, q, e.target.value)}
@@ -477,7 +439,7 @@ export default function GradeForm({
                 placeholder={q.kind === "choice" ? "" : q.kind === "self" ? "메모(선택)" : "단답"}
                 aria-label={`${q.label}번`}
               />
-            )}
+            }
           </label>
         ))}
       </div>
