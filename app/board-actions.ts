@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { sql } from "@/lib/db";
 import { currentUser, ensureUserId, isAdmin } from "@/lib/user";
 import { EVENT_KINDS, isBoard } from "@/lib/board";
+import { gateProgress, gateText } from "@/lib/gate";
 
 type Res = { error: string } | void;
 
@@ -27,6 +28,8 @@ async function author(nickname?: string) {
     const [u] = await sql`select banned from users where id = ${userId}`;
     const [b] = await sql`select 1 from banned_ips where ip_hash = ${ip}`;
     if (u?.banned || b) return { error: "운영 규칙 위반으로 글쓰기가 제한됐어요." } as const;
+    const g = await gateProgress(userId);
+    if (!g.ok) return { error: `${gateText} (오늘 ${g.done}/2번 완료)` } as const;
   }
   const nick = String(nickname ?? "").replace(/\s+/g, " ").trim().slice(0, 12) || "익명";
   return { userId, admin, member: !!me?.username, nick: me?.username ? "" : nick, ip } as const;

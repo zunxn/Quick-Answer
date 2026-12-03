@@ -2,6 +2,8 @@ import Link from "next/link";
 import { sql } from "@/lib/db";
 import { BEST_LIKES, BOARDS, ago, isBoard, whoName } from "@/lib/board";
 import Schedule from "../ui/Schedule";
+import { currentUser, getUserId, isAdmin } from "@/lib/user";
+import { GATE, gateProgress } from "@/lib/gate";
 
 export const metadata = { title: "갤러리 — 빠른답지", robots: "noindex" };
 
@@ -11,6 +13,9 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const tab = sp.b === "best" ? "best" : isBoard(sp.b) ? sp.b : "all";
   const page = Math.max(1, Math.min(200, parseInt(sp.page ?? "1", 10) || 1));
+
+  const admin = await isAdmin();
+  const gate = admin ? { done: GATE.times, ok: true } : await gateProgress((await currentUser())?.id ?? (await getUserId()));
 
   const notices = await sql<Row[]>`
     select p.id, p.board, p.title, (select count(*)::int from post_images i where i.post_id = p.id) as photos, p.likes, p.comment_count, p.views, p.created_at, p.by_admin, p.is_notice, u.username as author, p.nickname, p.ip_hash
@@ -46,6 +51,15 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         <Link className="btn primary" href={`/board/write${isBoard(tab) ? `?b=${tab}` : ""}`}>글쓰기</Link>
       </div>
       <Schedule />
+      {!gate.ok && (
+        <div className="banner gate">
+          <span>
+            ✏️ 글·댓글은 <b>오늘 채점 {GATE.times}번</b> 하면 쓸 수 있어요 <span className="muted small">(한 번에 {GATE.minQuestions}문항 이상, 정답률 {GATE.minRate * 100}% 이상)</span>
+            <br /><b className="gatecount">오늘 {gate.done}/{GATE.times}번 완료</b>
+          </span>
+          <Link className="btn primary" href="/">채점하러 가기</Link>
+        </div>
+      )}
       <nav className="tabs">
         {[["all", "전체"], ["best", "개념글"], ...Object.entries(BOARDS)].map(([k, v]) => (
           <Link key={k} href={k === "all" ? "/board" : `/board?b=${k}`} className={tab === k ? "on" : ""}>{v}</Link>
